@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0
+
+config GPIO_W800
+	bool "WinnerMicro W800 GPIO driver (register level)"
+	default y
+	depends on DT_HAS_WINNERMICRO_W800_GPIO_ENABLED

@@ -1,0 +1,85 @@
+/*
+ * W800 SoC 设备树（外设基址来自 rtt 项目实机验证）
+ */
+
+#include <zephyr/dt-bindings/gpio/gpio.h>
+
+/ {
+	#address-cells = <1>;
+	#size-cells = <1>;
+
+	cpus {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		cpu0: cpu@0 {
+			device_type = "cpu";
+			compatible = "csky,ck804ef";
+			reg = <0>;
+			clock-frequency = <240000000>;
+		};
+	};
+
+	vic: interrupt-controller@e000e100 {
+		compatible = "winnermicro,w800-vic";
+		reg = <0xe000e100 0x10>;
+		interrupt-controller;
+		#interrupt-cells = <2>;
+	};
+
+	sram0: memory@20000000 {
+		compatible = "mmio-sram";
+		reg = <0x20000000 0x48000>;
+	};
+
+	flash0: flash@800f400 {
+		compatible = "soc-nv-flash";
+		reg = <0x0800f400 0x1d0c00>;
+	};
+
+	soc {
+		compatible = "winnermicro,w800";
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+
+		uart0: serial@40010600 {
+			compatible = "winnermicro,w800-uart";
+			reg = <0x40010600 0x40>;
+			interrupts = <16 0>;
+			interrupt-parent = <&vic>;
+			current-speed = <115200>;
+			status = "okay";
+		};
+
+		gpioa: gpio@40011000 {
+			compatible = "winnermicro,w800-gpio";
+			reg = <0x40011000 0x14>;
+			interrupts = <14 0>;
+			interrupt-parent = <&vic>;
+			gpio-controller;
+			#gpio-cells = <2>;
+			ngpios = <16>;
+			status = "okay";
+		};
+
+		gpiob: gpio@40011400 {
+			compatible = "winnermicro,w800-gpio";
+			reg = <0x40011400 0x14>;
+			interrupts = <15 0>;
+			interrupt-parent = <&vic>;
+			gpio-controller;
+			#gpio-cells = <2>;
+			ngpios = <16>;
+			status = "okay";
+		};
+
+		coret: timer@e000e010 {
+			compatible = "winnermicro,w800-coret";
+			reg = <0xe000e010 0x10>;
+			interrupts = <25 0>;
+			interrupt-parent = <&vic>;
+			status = "okay";
+		};
+	};
+};

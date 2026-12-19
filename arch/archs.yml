@@ -1,0 +1,3 @@
+archs:
+  - name: csky
+    path: csky

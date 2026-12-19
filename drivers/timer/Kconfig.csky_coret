@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: Apache-2.0
+
+config CSKY_CORET_TIMER
+	bool "WinnerMicro W800 CORET system timer"
+	default y
+	depends on DT_HAS_WINNERMICRO_W800_CORET_ENABLED
+	select TICKLESS_CAPABLE

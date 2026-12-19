@@ -1,0 +1,5 @@
+# W800-Zephyr-demo out-of-tree module 的 Kconfig 挂接
+
+rsource "drivers/serial/Kconfig"
+rsource "drivers/gpio/Kconfig"
+rsource "drivers/timer/Kconfig.csky_coret"

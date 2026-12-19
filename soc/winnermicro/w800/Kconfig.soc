@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: Apache-2.0
+
+config SOC_W800
+	bool
+
+config SOC
+	default "w800" if SOC_W800

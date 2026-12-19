@@ -1,0 +1,12 @@
+description: |
+  WinnerMicro W800 CORET system tick timer (CK804 core timer @ 0xE000E010)
+
+compatible: "winnermicro,w800-coret"
+
+include: [base.yaml]
+
+properties:
+  reg:
+    required: true
+  interrupts:
+    required: true

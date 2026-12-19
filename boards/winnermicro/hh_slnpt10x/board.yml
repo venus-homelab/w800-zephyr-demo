@@ -1,0 +1,5 @@
+board:
+  name: hh_slnpt10x
+  vendor: winnermicro
+  socs:
+    - name: w800

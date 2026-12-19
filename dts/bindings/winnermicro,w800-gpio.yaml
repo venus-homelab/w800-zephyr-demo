@@ -1,0 +1,18 @@
+description: WinnerMicro W800 GPIO port
+
+compatible: "winnermicro,w800-gpio"
+
+include: [gpio-controller.yaml, base.yaml]
+
+properties:
+  reg:
+    required: true
+  interrupts:
+    required: false
+  ngpios:
+    type: int
+    required: true
+
+gpio-cells:
+  - pin
+  - flags

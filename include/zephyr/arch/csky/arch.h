@@ -1,0 +1,110 @@
+/*
+ * CSKY 架构公共头（对照 include/zephyr/arch/mips/arch.h）
+ */
+
+#ifndef ZEPHYR_INCLUDE_ARCH_CSKY_ARCH_H_
+#define ZEPHYR_INCLUDE_ARCH_CSKY_ARCH_H_
+
+#include <zephyr/arch/csky/thread.h>
+#include <zephyr/arch/csky/exception.h>
+#include <zephyr/arch/common/sys_bitops.h>
+#include <zephyr/arch/common/sys_io.h>
+#include <zephyr/arch/common/ffs.h>
+
+#include <zephyr/irq.h>
+#include <zephyr/sw_isr_table.h>
+#include <zephyr/devicetree.h>
+
+/* ck804ef ABI：sp 8 字节对齐（rtt 项目 rt_hw_stack_init 同款） */
+#define ARCH_STACK_PTR_ALIGN 8
+
+#define OP_LOADREG ldw
+#define OP_STOREREG stw
+
+/* PSR 位（ck804ef，rtt 项目实机验证） */
+#define Z_CSKY_PSR_S   (1u << 31)	/* 特权模式 */
+#define Z_CSKY_PSR_MM  (1u << 9)
+#define Z_CSKY_PSR_IE  (1u << 8)	/* 中断使能 */
+#define Z_CSKY_PSR_EE  (1u << 7)	/* 异常使能 */
+#define Z_CSKY_PSR_IC  (1u << 6)	/* 中断嵌套计数 */
+
+/* 线程初始 PSR：S(bit31) + MM(bit9) + IE(bit8) + IC(bit6)。
+ * 0x140（无 MM）在 W800 实测锁死（rtt 项目 2026-12-09 结论），
+ * 0x80000340 为 FreeRTOS 对齐值，rtt 项目实机长期验证。 */
+#define Z_CSKY_PSR_INIT 0x80000340u
+
+/* VIC（ck804 中断控制器，TCIP 区域）与 TSPEND——rtt 项目实机验证值 */
+#define Z_CSKY_VIC_ISER     (*(volatile uint32_t *)0xE000E100u)
+#define Z_CSKY_VIC_ICER     (*(volatile uint32_t *)0xE000E104u)
+#define Z_CSKY_VIC_ICPR     (*(volatile uint32_t *)0xE000E180u)
+#define Z_CSKY_VIC_ISPR_GEN (*(volatile uint32_t *)0xE000E200u)
+#define Z_CSKY_VIC_IABR     (*(volatile uint32_t *)0xE000E300u)
+#define Z_CSKY_VIC_TSPEND_SET   (*(volatile uint32_t *)0xE000EC08u)
+#define Z_CSKY_VIC_TSPEND_CLR   (*(volatile uint32_t *)0xE000EC0Cu)
+#define Z_CSKY_VIC_TSPR     (*(volatile uint32_t *)0xE000EC10u)
+#define Z_CSKY_IRQ_TSPEND   22
+
+#ifndef _ASMLANGUAGE
+#include <zephyr/sys/util.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define STACK_ROUND_UP(x) ROUND_UP(x, ARCH_STACK_PTR_ALIGN)
+
+void arch_irq_enable(unsigned int irq);
+void arch_irq_disable(unsigned int irq);
+int arch_irq_is_enabled(unsigned int irq);
+void z_irq_spurious(const void *unused);
+
+#define ARCH_IRQ_CONNECT(irq_p, priority_p, isr_p, isr_param_p, flags_p) \
+	{								 \
+		Z_ISR_DECLARE(irq_p, 0, isr_p, isr_param_p);		 \
+	}
+
+static ALWAYS_INLINE unsigned int arch_irq_lock(void)
+{
+	unsigned int key;
+
+	__asm__ volatile("mfcr %0, psr" : "=r"(key));
+	__asm__ volatile("psrclr ee, ie");
+	return key;
+}
+
+static ALWAYS_INLINE void arch_irq_unlock(unsigned int key)
+{
+	__asm__ volatile("mtcr %0, psr" : : "r"(key));
+}
+
+static ALWAYS_INLINE bool arch_irq_unlocked(unsigned int key)
+{
+	return (key & Z_CSKY_PSR_IE) != 0U;
+}
+
+static ALWAYS_INLINE void arch_nop(void)
+{
+	__asm__ volatile("nop");
+}
+
+extern uint32_t sys_clock_cycle_get_32(void);
+
+static inline uint32_t arch_k_cycle_get_32(void)
+{
+	return sys_clock_cycle_get_32();
+}
+
+extern uint64_t sys_clock_cycle_get_64(void);
+
+static inline uint64_t arch_k_cycle_get_64(void)
+{
+	return sys_clock_cycle_get_64();
+}
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* _ASMLANGUAGE */
+
+#endif /* ZEPHYR_INCLUDE_ARCH_CSKY_ARCH_H_ */

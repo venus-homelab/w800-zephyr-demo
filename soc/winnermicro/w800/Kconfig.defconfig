@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: Apache-2.0
+
+if SOC_W800
+
+config SYS_CLOCK_HW_CYCLES_PER_SEC
+	default 240000000
+
+config NUM_IRQS
+	default 32
+
+config FLASH_SIZE
+	default 1890
+
+config FLASH_BASE_ADDRESS
+	default 0x0800f400
+
+endif # SOC_W800
+
+config KERNEL_ENTRY
+	default "z_csky_reset"

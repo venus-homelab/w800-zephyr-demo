@@ -1,0 +1,13 @@
+description: WinnerMicro W800 UART
+
+compatible: "winnermicro,w800-uart"
+
+include: [uart-controller.yaml]
+
+properties:
+  reg:
+    required: true
+  interrupts:
+    required: false
+  current-speed:
+    required: false

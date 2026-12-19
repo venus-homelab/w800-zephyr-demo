@@ -1,0 +1,14 @@
+description: |
+  WinnerMicro W800 VIC (CK804 core interrupt controller, 32 peripheral lines)
+
+compatible: "winnermicro,w800-vic"
+
+include: [base.yaml]
+
+properties:
+  reg:
+    required: true
+
+interrupt-cells:
+  - irq
+  - flags

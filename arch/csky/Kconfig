@@ -1,0 +1,45 @@
+# CSKY 架构层（CK804EF 等 ABIV2 核），HWMv2 经 arch/archs.yml 动态注册。
+# 符号 CSKY 在此定义（zephyr 核心 arch/Kconfig 的硬编码表无此项）。
+
+config CSKY
+	bool
+	select ARCH_IS_SET
+	select ATOMIC_OPERATIONS_C
+	select GEN_ISR_TABLES
+	imply XIP
+	help
+	  CSKY architecture (WinnerMicro W800 CK804EF etc.)
+
+if CSKY
+
+menu "CSKY Options"
+
+config ARCH
+	string
+	default "csky"
+
+config NUM_IRQS
+	int
+	default 32
+
+config GEN_IRQ_VECTOR_TABLE
+	default n
+
+config GEN_SW_ISR_TABLE
+	default y
+
+config MAIN_STACK_SIZE
+	default 2048
+
+config IDLE_STACK_SIZE
+	default 1024
+
+config ISR_STACK_SIZE
+	default 4096
+
+config SYSTEM_WORKQUEUE_STACK_SIZE
+	default 4096
+
+endmenu
+
+endif # CSKY

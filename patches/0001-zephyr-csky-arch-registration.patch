@@ -1,0 +1,103 @@
+diff --git a/include/zephyr/arch/arch_inlines.h b/include/zephyr/arch/arch_inlines.h
+index 0f32159e..04e60ec2 100644
+--- a/include/zephyr/arch/arch_inlines.h
++++ b/include/zephyr/arch/arch_inlines.h
+@@ -28,6 +28,8 @@
+ #include <zephyr/arch/nios2/arch_inlines.h>
+ #elif defined(CONFIG_MIPS)
+ #include <zephyr/arch/mips/arch_inlines.h>
++#elif defined(CONFIG_CSKY)
++#include <zephyr/arch/csky/arch_inlines.h>
+ #elif defined(CONFIG_ARCH_POSIX)
+ #include <zephyr/arch/posix/arch_inlines.h>
+ #elif defined(CONFIG_SPARC)
+diff --git a/include/zephyr/arch/cpu.h b/include/zephyr/arch/cpu.h
+index 1e107512..6ebcf12c 100644
+--- a/include/zephyr/arch/cpu.h
++++ b/include/zephyr/arch/cpu.h
+@@ -27,6 +27,8 @@
+ #include <zephyr/arch/xtensa/arch.h>
+ #elif defined(CONFIG_MIPS)
+ #include <zephyr/arch/mips/arch.h>
++#elif defined(CONFIG_CSKY)
++#include <zephyr/arch/csky/arch.h>
+ #elif defined(CONFIG_ARCH_POSIX)
+ #include <zephyr/arch/posix/arch.h>
+ #elif defined(CONFIG_SPARC)
+diff --git a/include/zephyr/arch/exception.h b/include/zephyr/arch/exception.h
+index 074a5e0b..ac0d5d58 100644
+--- a/include/zephyr/arch/exception.h
++++ b/include/zephyr/arch/exception.h
+@@ -26,6 +26,8 @@
+ #include <zephyr/arch/xtensa/exception.h>
+ #elif defined(CONFIG_MIPS)
+ #include <zephyr/arch/mips/exception.h>
++#elif defined(CONFIG_CSKY)
++#include <zephyr/arch/csky/exception.h>
+ #elif defined(CONFIG_ARCH_POSIX)
+ #include <zephyr/arch/posix/exception.h>
+ #elif defined(CONFIG_SPARC)
+diff --git a/include/zephyr/linker/linker-tool-gcc.h b/include/zephyr/linker/linker-tool-gcc.h
+index 32319a41..43297036 100644
+--- a/include/zephyr/linker/linker-tool-gcc.h
++++ b/include/zephyr/linker/linker-tool-gcc.h
+@@ -55,6 +55,8 @@
+ 	/* Not needed */
+ #elif defined(CONFIG_MIPS)
+ 	OUTPUT_ARCH("mips")
++#elif defined(CONFIG_CSKY)
++	OUTPUT_ARCH("csky")
+ #elif defined(CONFIG_ARCH_POSIX)
+ 	/* Not needed */
+ #elif defined(CONFIG_SPARC)
+diff --git a/include/zephyr/linker/utils.h b/include/zephyr/linker/utils.h
+index c6f9177c..72fb47ce 100644
+--- a/include/zephyr/linker/utils.h
++++ b/include/zephyr/linker/utils.h
+@@ -36,7 +36,8 @@ static inline bool linker_is_in_rodata(const void *addr)
+ #if defined(CONFIG_ARM) || defined(CONFIG_ARC) || defined(CONFIG_X86) || \
+ 	defined(CONFIG_ARM64) || defined(CONFIG_NIOS2) || \
+ 	defined(CONFIG_RISCV) || defined(CONFIG_SPARC) || \
+-	defined(CONFIG_MIPS) || defined(CONFIG_XTENSA)
++	defined(CONFIG_MIPS) || defined(CONFIG_XTENSA) || \
++	defined(CONFIG_CSKY)
+ 	extern char __rodata_region_start[];
+ 	extern char __rodata_region_end[];
+ 	#define RO_START __rodata_region_start
+diff --git a/include/zephyr/toolchain/common.h b/include/zephyr/toolchain/common.h
+index c8432836..ba6aa1d0 100644
+--- a/include/zephyr/toolchain/common.h
++++ b/include/zephyr/toolchain/common.h
+@@ -87,7 +87,8 @@
+     #define PERFOPT_ALIGN .align  4
+ 
+   #elif defined(CONFIG_NIOS2) || defined(CONFIG_RISCV) || \
+-	  defined(CONFIG_XTENSA) || defined(CONFIG_MIPS)
++	  defined(CONFIG_XTENSA) || defined(CONFIG_MIPS) || \
++	  defined(CONFIG_CSKY)
+     #define PERFOPT_ALIGN .balign 4
+ 
+   #elif defined(CONFIG_ARCH_POSIX)
+diff --git a/include/zephyr/toolchain/gcc.h b/include/zephyr/toolchain/gcc.h
+index 9af23fb2..44900dca 100644
+--- a/include/zephyr/toolchain/gcc.h
++++ b/include/zephyr/toolchain/gcc.h
+@@ -352,7 +352,7 @@ do {                                                                    \
+ 
+ #if defined(CONFIG_ARM) || defined(CONFIG_NIOS2) || defined(CONFIG_RISCV) \
+ 	|| defined(CONFIG_XTENSA) || defined(CONFIG_ARM64) \
+-	|| defined(CONFIG_MIPS)
++	|| defined(CONFIG_MIPS) || defined(CONFIG_CSKY)
+ #define GTEXT(sym) .global sym; .type sym, %function
+ #define GDATA(sym) .global sym; .type sym, %object
+ #define WTEXT(sym) .weak sym; .type sym, %function
+@@ -534,7 +534,8 @@ do {                                                                    \
+ 		"\n\t.type\t" #name ",@object")
+ 
+ #elif defined(CONFIG_NIOS2) || defined(CONFIG_RISCV) || \
+-	defined(CONFIG_XTENSA) || defined(CONFIG_MIPS)
++	defined(CONFIG_XTENSA) || defined(CONFIG_MIPS) || \
++	defined(CONFIG_CSKY)
+ 
+ /* No special prefixes necessary for constants in this arch AFAICT */
+ #define GEN_ABSOLUTE_SYM(name, value)		\

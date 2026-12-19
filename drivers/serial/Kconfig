@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: Apache-2.0
+
+config UART_W800
+	bool "WinnerMicro W800 UART driver (register level)"
+	default y
+	depends on DT_HAS_WINNERMICRO_W800_UART_ENABLED
+	select SERIAL_HAS_DRIVER
+	select SERIAL_SUPPORT_INTERRUPT

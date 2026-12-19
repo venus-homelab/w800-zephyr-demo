@@ -1,0 +1,6 @@
+board:
+  name: hh_slnpt10x
+  full_name: HH-SLNPT10x (W800)
+  vendor: winnermicro
+  socs:
+    - name: w800
