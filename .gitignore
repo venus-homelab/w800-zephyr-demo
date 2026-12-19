@@ -1,0 +1,16 @@
+# vendor 由 bootstrap 生成，不入库（pinned commit + patches 可重建）
+vendor/
+# 构建产物
+build/
+app/build/
+*.elf
+*.bin
+*.img
+*.fls
+*.map
+*.lst
+# python
+__pycache__/
+*.pyc
+# 本地私有文档（脱敏规矩见 AGENTS.md）
+DEVICE.md
