@@ -11,6 +11,23 @@ FUNC_NORETURN void z_csky_fatal_error(unsigned int reason,
 				      const struct arch_esf *esf)
 {
 	if (esf != NULL) {
+		/* 栈回溯：从 esf（帧底）向高地址扫 32 个字，打印「像代码
+		 * 地址（0x0800xxxx）」的值（返回地址）——帮助找 fault 来源 */
+		extern void z_w800_bt_mark(char c);
+		extern void z_w800_bt_hex(unsigned int v);
+		const uint32_t *sp = (const uint32_t *)esf;
+
+		z_w800_bt_mark('\r');
+		z_w800_bt_mark('\n');
+		z_w800_bt_mark('S');	/* 栈扫描 */
+		for (int i = 0; i < 32; i++) {
+			uint32_t v = sp[i];
+
+			z_w800_bt_mark(' ');
+			z_w800_bt_hex(v);
+		}
+	}
+	if (esf != NULL) {
 		/* 串口直出 fault 现场（LOG 未初始化时 LOG_ERR 是空操作）：
 		 * 'F' + epc 8hex + '/' + epsr 8hex，rtt 'X' 分支同款 */
 		extern void z_w800_bt_mark(char c);
