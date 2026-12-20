@@ -27,9 +27,18 @@ SECTION_FUNC(TEXT, arch_swap)
 	subi	sp, sp, 32
 	stm	r4-r11, (sp)
 	subi	sp, sp, 8
-	/* epc = .Lesc 地址（恢复时从这里继续）；epsr = 当前 PSR */
+	/* epc = .Lesc 地址（恢复时从这里继续）；epsr = 线程运行态 PSR。
+	 *
+	 * ⚠️ 2026-12-20 根因（p21 实机铁证，PSR=0x80000200 IE/EE 全 0）：
+	 * 不能 mfcr psr——arch_swap 调用时中断已锁（Zephyr 约定 key =
+	 * arch_irq_lock()），此时 PSR 的 IE=0；把这个 PSR 存成帧 epsr，
+	 * 下次 rte 恢复后 IE 永远关着 → tick 再也不触发（k_timer 不 fire
+	 * uptime=0 pollin_calls=0 全部同根因）。必须补回 IE|EE（线程运行
+	 * 态 = Z_CSKY_PSR_INIT 0x80000340：S+MM+IE+IC；EE bit7 也要）。 */
 	lrw	r0, .Lesc
 	mfcr	r1, psr
+	lrw	r3, 0x00000140		/* IE(bit6) | EE(bit8)（SDK PSR 位号） */
+	or	r1, r3
 	st.w	r0, (sp, 0)
 	st.w	r1, (sp, 4)
 

@@ -21,14 +21,21 @@
 #define OP_LOADREG ldw
 #define OP_STOREREG stw
 
-/* PSR 位（ck804ef，rtt 项目实机验证） */
+/* PSR 位（ck804ef，以 SDK core_804.h 的 PSR_Type 为准，2026-12-20 修正）：
+ *   bit6  IE   Interrupt effective（中断使能）
+ *   bit7  IC   Interrupt control（中断控制）
+ *   bit8  EE   Abnormal effective（异常使能）
+ *   bit9  MM   Unsymmetrical masking
+ *   bit31 S    Superuser
+ * ⚠️ 之前把 IE/EE/IC 写错了一位（IE=bit8/EE=bit7/IC=bit6）——按 SDK 修正。
+ * 0x80000340 = S|MM|EE|IE（SDK 视角：bit9+bit8+bit6）正好是线程态答案。 */
 #define Z_CSKY_PSR_S   (1u << 31)	/* 特权模式 */
 #define Z_CSKY_PSR_MM  (1u << 9)
-#define Z_CSKY_PSR_IE  (1u << 8)	/* 中断使能 */
-#define Z_CSKY_PSR_EE  (1u << 7)	/* 异常使能 */
-#define Z_CSKY_PSR_IC  (1u << 6)	/* 中断嵌套计数 */
+#define Z_CSKY_PSR_EE  (1u << 8)	/* 异常使能 */
+#define Z_CSKY_PSR_IC  (1u << 7)	/* 中断控制 */
+#define Z_CSKY_PSR_IE  (1u << 6)	/* 中断使能 */
 
-/* 线程初始 PSR：S(bit31) + MM(bit9) + IE(bit8) + IC(bit6)。
+/* 线程初始 PSR：S(bit31) + MM(bit9) + EE(bit8) + IE(bit6)。
  * 0x140（无 MM）在 W800 实测锁死（rtt 项目 2026-12-09 结论），
  * 0x80000340 为 FreeRTOS 对齐值，rtt 项目实机长期验证。 */
 #define Z_CSKY_PSR_INIT 0x80000340u
@@ -82,21 +89,24 @@ static ALWAYS_INLINE unsigned int arch_irq_lock(void)
 
 	__asm__ volatile("mfcr %0, psr" : "=r"(key));
 	__asm__ volatile("psrclr ee, ie");
-	/* key 只保留 IE/EE 位——不能整 PSR 快照：mfcr psr 读回会丢 MM
-	 * 位（实测），unlock 写回整个 PSR 会把线程 PSR 的 MM 清零 → 锁死
-	 * （rtt 2026-12-09 实锤「无 MM 的 PSR 锁死」）。 */
-	return key & (Z_CSKY_PSR_IE | Z_CSKY_PSR_EE);
+	/* 返回整份 PSR 快照（FreeRTOS SaveLocalPSR 同款语义）——不要只取
+	 * IE/EE 位：mfcr psr 读回的位不可靠（MM 位已实锤缺，IE 位同样
+	 * 可能读回 0），key 里若 IE 被读成 0，unlock 就不再恢复 IE →
+	 * 一次 irq_lock/unlock 配对就把 IE 永久关掉（实机 2026-12-20
+	 * p21/p24：PSR=0x80000200 IE/EE 全 0、tick 死、k_timer/k_sleep/
+	 * shell rx_timer 全停）。 */
+	return key;
 }
 
 static ALWAYS_INLINE void arch_irq_unlock(unsigned int key)
 {
-	/* 只恢复 IE/EE 位（psrset/psrclr 不动其它位） */
-	if ((key & Z_CSKY_PSR_IE) != 0U) {
-		__asm__ volatile("psrset ie");
-		if ((key & Z_CSKY_PSR_EE) != 0U) {
-			__asm__ volatile("psrset ee");
-		}
-	}
+	/* FreeRTOS RestoreLocalPSR 同款：整写 PSR（mtcr psr）。
+	 * ⚠️ 无条件补 MM + IE + EE 位：mfcr psr 读回的位不可靠（实测缺
+	 * MM；idle 里 mfcr 读回缺 IE/EE → 写回后 idle 的 PSR=0x80000200
+	 * IE/EE=0 → idle 期间 tick 永不响应，p30 铁证）。无条件补 IE/EE
+	 * 在单核 Zephyr 的 irq_lock 语义下等价于「恢复可中断态」。 */
+	key |= Z_CSKY_PSR_MM | Z_CSKY_PSR_IE | Z_CSKY_PSR_EE;
+	__asm__ volatile("mtcr %0, psr" : : "r"(key));
 }
 
 static ALWAYS_INLINE bool arch_irq_unlocked(unsigned int key)

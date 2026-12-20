@@ -78,6 +78,15 @@ static void probe_entry(void *p1, void *p2, void *p3)
 	ARG_UNUSED(p1);
 	ARG_UNUSED(p2);
 	ARG_UNUSED(p3);
+	/* 诊断：强制开中断再打点（验证 IE 被谁关了） */
+	__asm__ volatile("psrset ie");
+	__asm__ volatile("psrset ee");
+	/* 启动即打点：判断 probe 线程是否真的被调度起来（tick 是否在走） */
+	z_w800_bt_mark('\r');
+	z_w800_bt_mark('\n');
+	z_w800_bt_mark('P');
+	z_w800_bt_mark('R');
+	z_w800_bt_mark('B');
 	k_timer_init(&probe_timer, test_timer_cb, NULL);
 	k_timer_start(&probe_timer, K_MSEC(100), K_MSEC(100));
 	while (1) {
@@ -92,7 +101,96 @@ static void probe_entry(void *p1, void *p2, void *p3)
 		z_w800_bt_mark(' ');
 		z_w800_bt_mark('t');
 		z_w800_bt_hex(timer_ticks);
+		z_w800_bt_mark(' ');
+		z_w800_bt_mark('k');
+		{
+			/* 测 k_sleep 是否返回：打 k 标记前先 sleep */
+			int64_t t0 = k_uptime_get();
+
+			z_w800_bt_hex((uint32_t)t0);
+		}
+		z_w800_bt_mark(' ');
+		z_w800_bt_mark('i');
+		{
+			extern volatile uint32_t z_w800_tick_count;
+
+			z_w800_bt_hex(z_w800_tick_count);
+		}
+		/* VIC 状态：ISER(使能)/IABR(活动)/CORET CSR */
+		{
+			volatile uint32_t *iser = (volatile uint32_t *)0xE000E100u;
+			volatile uint32_t *ispr = (volatile uint32_t *)0xE000E200u;
+			volatile uint32_t *csr = (volatile uint32_t *)0xE000E010u;
+			uint32_t chr;
+
+			z_w800_bt_mark(' ');
+			z_w800_bt_mark('e');
+			z_w800_bt_hex(*iser);
+			z_w800_bt_mark(' ');
+			z_w800_bt_mark('d');
+			z_w800_bt_hex(*ispr);
+			z_w800_bt_mark(' ');
+			z_w800_bt_mark('s');
+			z_w800_bt_hex(*csr);
+			z_w800_bt_mark(' ');
+			z_w800_bt_mark('h');
+			__asm__ volatile("mfcr %0, cr<31, 0>" : "=r"(chr));
+			z_w800_bt_hex(chr);
+			{
+				uint32_t psr;
+
+				__asm__ volatile("mfcr %0, psr" : "=r"(psr));
+				z_w800_bt_mark(' ');
+				z_w800_bt_mark('p');
+				z_w800_bt_hex(psr);
+			}
+			/* 忙等：probe 不让出 CPU，看 tick 是否增长（排除 idle 影响） */
+			{
+				extern volatile uint32_t z_w800_tick_count;
+				volatile uint32_t t0 = z_w800_tick_count;
+				uint32_t n = 0;
+
+				while (z_w800_tick_count == t0 && n < 3000000u) {
+					n++;
+				}
+				z_w800_bt_mark(' ');
+				z_w800_bt_mark('w');
+				z_w800_bt_hex(n);
+				z_w800_bt_mark(' ');
+				z_w800_bt_mark('y');
+				z_w800_bt_hex(z_w800_tick_count);
+			}
+			{
+				volatile uint32_t *iptr = (volatile uint32_t *)0xE000EC04u;
+				volatile uint32_t *ipr = (volatile uint32_t *)0xE000E400u;
+				uint32_t w;
+
+				z_w800_bt_mark(' ');
+				z_w800_bt_mark('r');
+				z_w800_bt_hex(*iptr);
+				/* IRQ25 优先级 = IPR[6] 的 byte1 */
+				w = ipr[6];
+				z_w800_bt_mark(' ');
+				z_w800_bt_mark('g');
+				z_w800_bt_hex(w);
+			}
+			{
+				volatile uint32_t *cvr = (volatile uint32_t *)0xE000E018u;
+				uint32_t a = *cvr, b;
+
+				for (int k = 0; k < 20000; k++) {
+					__asm__ volatile("nop");
+				}
+				b = *cvr;
+				z_w800_bt_mark(' ');
+				z_w800_bt_mark('c');
+				z_w800_bt_hex(a);
+				z_w800_bt_mark(' ');
+				z_w800_bt_hex(b);
+			}
+		}
 		k_sleep(K_MSEC(1000));
+		z_w800_bt_mark('!');
 	}
 }
 

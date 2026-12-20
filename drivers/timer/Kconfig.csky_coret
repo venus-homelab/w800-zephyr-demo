@@ -4,4 +4,9 @@ config CSKY_CORET_TIMER
 	bool "WinnerMicro W800 CORET system timer"
 	default y
 	depends on DT_HAS_WINNERMICRO_W800_CORET_ENABLED
-	select TICKLESS_CAPABLE
+	# 不 select TICKLESS_CAPABLE：本驱动是周期 tick（sys_clock_announce(1)
+	# 每 1ms），没实现 tickless 接口（sys_clock_set_timeout 空 /
+	# sys_clock_elapsed 恒 0）。select 了 = 内核默认 TICKLESS_KERNEL=y
+	# → 超时永远不到期（实机 2026-12-20 p16：k_timer 100ms 未 fire
+	# t=0、k_sleep 不返回、shell rx_timer 不起 pollin_calls=0——全部
+	# 同根因）。

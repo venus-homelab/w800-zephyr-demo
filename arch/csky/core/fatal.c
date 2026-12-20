@@ -7,9 +7,21 @@
 #include <zephyr/logging/log.h>
 LOG_MODULE_DECLARE(os, CONFIG_KERNEL_LOG_LEVEL);
 
+/* 二次 fault 防线：fatal 打印链本身在炸过的线程栈上跑，若打印期间
+ * 再炸（实机实证 2026-12-20：epc=0x2、帧 lr 落在 z_csky_fault 内），
+ * 继续打印只会无限循环——第二次直接停机。 */
+static volatile bool z_csky_in_fatal;
+
 FUNC_NORETURN void z_csky_fatal_error(unsigned int reason,
 				      const struct arch_esf *esf)
 {
+	if (z_csky_in_fatal) {
+		for (;;) {
+			;
+		}
+	}
+	z_csky_in_fatal = true;
+
 	if (esf != NULL) {
 		/* 栈回溯：从 esf（帧底）向高地址扫 32 个字，打印「像代码
 		 * 地址（0x0800xxxx）」的值（返回地址）——帮助找 fault 来源 */

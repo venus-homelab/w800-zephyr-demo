@@ -26,6 +26,10 @@ void z_prep_c(void)
 	/* SoC 层：VBR=RAM 向量表、IRQ 栈指针、CHR、VIC TSPR（rtt 验证序列） */
 	z_w800_cpu_core_init();
 
+	/* fault 重入计数清零（isr.S 阈值 2：同 boot 内第 2 次 fault →
+	 * LED 循环防线）。每 boot 清 = 不受上轮 SRAM 残留干扰 */
+	*(volatile uint32_t *)0x20007FC0u = 0;
+
 	z_w800_bt_mark('C');
 	z_cstart();
 	CODE_UNREACHABLE;

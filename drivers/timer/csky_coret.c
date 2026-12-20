@@ -29,24 +29,17 @@
 #define CYC_PER_TICK ((uint32_t)(sys_clock_hw_cycles_per_sec() / \
 				 CONFIG_SYS_CLOCK_TICKS_PER_SEC))
 
+volatile uint32_t z_w800_tick_count;	/* 诊断：tick ISR 进入次数 */
+
 static void coret_isr(const void *arg)
 {
 	ARG_UNUSED(arg);
 
-	{
-		extern void z_w800_bt_mark(char c);
-		z_w800_bt_mark('T');	/* timer ISR 被调用 */
-	}
-
+	z_w800_tick_count++;
 	/* 读 CSR 即清中断标志（rtt 实证） */
 	(void)CORET_CSR;
 
 	sys_clock_announce(1);
-
-	{
-		extern void z_w800_bt_mark(char c);
-		z_w800_bt_mark('U');	/* sys_clock_announce 返回 */
-	}
 }
 
 void sys_clock_set_timeout(int32_t ticks, bool idle)

@@ -33,26 +33,18 @@ void z_w800_bt_mark(char c)
 		ram[1] = cnt + 1;
 	}
 
-	/* UART 直写（尽力而为）。读 FIFO 状态前关中断（rtt uart_putc 同款），
-	 * 但结束时必须【恢复调用前的 PSR】——不能无条件 psrset ee,ie：
-	 * 调用点可能在中断关闭状态（arch_swap 入口），无条件开中断会让
-	 * 早期中断直接闯进来挂死（实机实证：mtcr 后完全不闪）。 */
-	{
-		unsigned int psr_save;
-
-		*clk_en |= (1u << 1);
-		__asm__ volatile("mfcr %0, psr" : "=r"(psr_save));
-		__asm__ volatile("psrclr ee, ie");
-		while (((*fifo & 0x3Fu) >= 32u) && --guard) {
-		}
-		*tx = (uint8_t)c;
-		/* 恢复 PSR 时保证 MM 位（bit9）置位：mfcr psr 读回可能缺
-		 * MM 位（实测探测 m 小写）——写回无 MM 的 PSR 在 W800 上会
-		 * 锁死（rtt 2026-12-09 实锤）。BT_MARK 在运行期线程调用时
-		 * 这个 bug 表现为 F 风暴。 */
-		psr_save |= (1u << 9);
-		__asm__ volatile("mtcr %0, psr" : : "r"(psr_save));
+	/* UART 直写（尽力而为）。⚠️ 不碰 PSR（不关中断、不恢复）：
+	 * 2026-12-20 实机铁证（p21：PSR=0x80000200 缺 IE/EE）——mfcr psr
+	 * 读回的 PSR 天生缺位（MM 位已实锤，IE/EE 同样不可靠），用它判
+	 * 「调用前 IE 是否开着」再决定 psrset 会漏恢复 → 每次 bt_mark 把
+	 * IE/EE 永久关掉 → tick 不再触发、超时全死（k_timer 不 fire、
+	 * k_sleep 不返回、shell rx_timer 不起 pollin_calls=0——本轮所有
+	 * 「系统静默」现象的总根因之一）。
+	 * UART 单字节写本身就是原子的，FIFO 轮询不需要关中断保护。 */
+	*clk_en |= (1u << 1);
+	while (((*fifo & 0x3Fu) >= 32u) && --guard) {
 	}
+	*tx = (uint8_t)c;
 }
 
 /* 新 boot 早期调用：dump 上一轮 RAM 日志（若存在）后清空 */
@@ -151,11 +143,14 @@ void z_w800_led_long(int n)
 /* 8 位 hex 输出（rtt 'X' 分支同款，fault 现场定位用） */
 void z_w800_bt_hex(uint32_t v)
 {
-	const char hx[] = "0123456789abcdef";
 	int k;
 
 	for (k = 28; k >= 0; k -= 4) {
-		z_w800_bt_mark(hx[(v >> k) & 0xFu]);
+		uint32_t nib = (v >> k) & 0xFu;
+
+		/* 去表化：不读 flash rodata（M 风暴实锤 hx[] 读出全 0，
+		 * 输出 NUL 而非 '0'）——直接算 ASCII，零内存依赖 */
+		z_w800_bt_mark((char)(nib + (nib < 10u ? '0' : ('a' - 10))));
 	}
 }
 

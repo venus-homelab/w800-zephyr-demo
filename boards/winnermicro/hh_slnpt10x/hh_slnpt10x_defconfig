@@ -14,8 +14,18 @@ CONFIG_SHELL_BACKEND_SERIAL=y
 CONFIG_SHELL_BACKEND_SERIAL_INTERRUPT_DRIVEN=n
 
 CONFIG_SYS_CLOCK_TICKS_PER_SEC=1000
+# 周期 tick（非 tickless）：CORET 驱动每 1ms sys_clock_announce(1)，
+# 没实现 tickless 接口（sys_clock_set_timeout 空 / sys_clock_elapsed
+# 恒 0）。曾因 Kconfig.csky_coret select TICKLESS_CAPABLE → 内核默认
+# TICKLESS_KERNEL=y → 超时永远不到期（实机 2026-12-20 p16：k_timer
+# 不 fire、k_sleep 不返回、shell rx_timer 不起 pollin_calls=0）。
+# 显式钉死 n，别依赖 Kconfig 推断链。
+CONFIG_TICKLESS_KERNEL=n
 CONFIG_MAIN_STACK_SIZE=2048
 CONFIG_ISR_STACK_SIZE=4096
+# idle 栈：默认 1024 装不下 fatal 处理链（异常帧 + z_fatal_error +
+# LOG 格式化），实机 fault 全落在 idle（与 shell 2048 溢出同款教训）
+CONFIG_IDLE_STACK_SIZE=2048
 
 # shell 线程栈：默认 2048 在 W800 上溢出（shell_uart 栈溢出 fatal）
 CONFIG_SHELL_STACK_SIZE=4096
