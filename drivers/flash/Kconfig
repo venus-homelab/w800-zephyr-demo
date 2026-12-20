@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: Apache-2.0
+
+config FLASH_W800
+	bool "WinnerMicro W800 internal flash driver (register level)"
+	default y
+	depends on DT_HAS_WINNERMICRO_W800_FLASH_ENABLED
+	select FLASH_HAS_DRIVER_ENABLED
+	select FLASH_HAS_PAGE_LAYOUT
