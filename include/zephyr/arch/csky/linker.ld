@@ -9,6 +9,10 @@
 #include <zephyr/linker/linker-defs.h>
 #include <zephyr/linker/linker-tool.h>
 
+/* Zephyr 通用 ramfunc.ld 使用 MPU_ALIGN()，CSKY 无 MPU 概念——给个 fallback，
+ * 否则 CONFIG_ARCH_HAS_RAMFUNC_SUPPORT 触发的通用片段展开成未定义符号 */
+#define MPU_ALIGN(region_size) . = ALIGN(4)
+
 #define _VECTOR_SECTION_NAME        vectors
 #define _RESET_SECTION_NAME         reset
 #define _VDATA_SECTION_NAME         vdata
@@ -110,6 +114,21 @@ SECTIONS
 
 #include <snippets-rwdata.ld>
     } GROUP_DATA_LINK_IN(REGION_DATA_VMA, REGION_DATA_LMA)
+
+    /* RAM 执行段（.ramfunc）：VMA 在 SRAM、LMA 在 flash，启动时由
+     * z_data_copy 一并拷入 RAM。OTA 自搬必须整段在 RAM 执行（擦写期间
+     * XIP 取指 = 死，rtt 实机铁证）。 */
+    SECTION_DATA_PROLOGUE(.ramfunc,,)
+    {
+	. = ALIGN(4);
+	__ramfunc_start = .;
+	KEEP(*(.ramfunc))
+	KEEP(*(".ramfunc.*"))
+#include <snippets-ramfunc-section.ld>
+	__ramfunc_end = .;
+    } GROUP_DATA_LINK_IN(REGION_DATA_VMA, REGION_DATA_LMA)
+    __ramfunc_size = __ramfunc_end - __ramfunc_start;
+    __ramfunc_load_start = LOADADDR(.ramfunc);
 
 #include <zephyr/linker/common-ram.ld>
 #include <snippets-ram-sections.ld>

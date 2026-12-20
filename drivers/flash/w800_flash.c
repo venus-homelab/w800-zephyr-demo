@@ -13,9 +13,11 @@
  *   芯片参数：page 256B / sector 4KB
  *
  * ⚠️ 擦写期间 CPU 从 XIP 取指 = 死（rtt 项目实机铁证）：
- *   「app 区自搬」整段代码必须在 RAM 执行（见 ota/w800_ota.c 的 .ramcode 段），
- *   用户数据（app_ota 区）擦写则只关中断、由本驱动在 flash 控制器上自旋等待。
+ *   「app 区自搬」整段代码必须在 RAM 执行（见 ota/w800_ota_commit.c 的
+ *   .ramfunc 段），用户数据（app_ota 区）擦写则关中断、驱动内自旋等完成。
  */
+
+#define DT_DRV_COMPAT winnermicro_w800_flash
 
 #include <zephyr/kernel.h>
 #include <zephyr/device.h>
@@ -23,7 +25,7 @@
 #include <zephyr/logging/log.h>
 #include <soc.h>
 
-LOG_MODULE_REGISTER(flash_w800, CONFIG_FLASH_LOG_LEVEL);
+LOG_MODULE_REGISTER(flash_w800, CONFIG_LOG_DEFAULT_LEVEL);
 
 #define FLC_BASE   0x40002000u
 #define FLC_CMD    (*(volatile uint32_t *)(FLC_BASE + 0x00u))
@@ -37,12 +39,17 @@ LOG_MODULE_REGISTER(flash_w800, CONFIG_FLASH_LOG_LEVEL);
 #define CI_SE        BIT(11)
 #define CI_PP        BIT(12)
 #define CI_HASDATA   BIT(15)
-#define CI_DATASZ(n) ((((uint32_t)(n)) & 0x3FFu) << 16)
+#define CI_DATASZ(n) (((uint32_t)(n) & 0x3FFu) << 16)
 #define CI_HASADDR   BIT(31)
 
 #define FLC_ADDR_MASK 0x1FFFFFFu
 #define FL_PAGE       256u
 #define FL_SECTOR     4096u
+
+static const struct flash_parameters w800_flash_params = {
+	.write_block_size = FL_PAGE,
+	.erase_value = 0xFFu,
+};
 
 static void fl_exec(void)
 {
@@ -78,7 +85,8 @@ static void fl_program_page(uint32_t addr, const uint8_t *buf, uint32_t len)
 	fl_exec();
 }
 
-static int w800_flash_read(const struct device *dev, off_t offset, void *data, size_t len)
+static int w800_flash_read(const struct device *dev, off_t offset, void *data,
+			   size_t len)
 {
 	ARG_UNUSED(dev);
 	memcpy(data, (const void *)(0x08000000u + (uint32_t)offset), len);
@@ -132,11 +140,11 @@ static int w800_flash_write(const struct device *dev, off_t offset,
 	return 0;
 }
 
-static int w800_flash_get_size(const struct device *dev, uint64_t *size)
+static const struct flash_parameters *w800_flash_get_parameters(
+	const struct device *dev)
 {
 	ARG_UNUSED(dev);
-	*size = 0x400000u;	/* 4MB */
-	return 0;
+	return &w800_flash_params;
 }
 
 static int w800_flash_init(const struct device *dev)
@@ -149,9 +157,9 @@ static const struct flash_driver_api w800_flash_api = {
 	.read = w800_flash_read,
 	.write = w800_flash_write,
 	.erase = w800_flash_erase,
-	.get_size = w800_flash_get_size,
+	.get_parameters = w800_flash_get_parameters,
 };
 
 DEVICE_DT_INST_DEFINE(0, w800_flash_init, NULL, NULL, NULL,
-		      POST_KERNEL, CONFIG_FLASH_INIT_PRIORITY,
+		      POST_KERNEL, CONFIG_KERNEL_INIT_PRIORITY_DEVICE,
 		      &w800_flash_api);
