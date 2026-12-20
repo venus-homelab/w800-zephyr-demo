@@ -9,6 +9,8 @@ app/build/
 *.fls
 *.map
 *.lst
+# 例外：烧录链路必需的三段式固件（bootloader/partition_table）必须入库
+!tools/firmware/*.img
 # python
 __pycache__/
 *.pyc
