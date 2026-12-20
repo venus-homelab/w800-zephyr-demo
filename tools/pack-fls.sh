@@ -27,6 +27,17 @@ PTAB="$SCRIPT_DIR/firmware/partition_table.img"
 [ -f "$PTAB" ] || { echo "[FATAL] partition_table.img 不存在: $PTAB"; exit 2; }
 [ -s "$BIN" ]  || { echo "[FATAL] zephyr.bin 不存在或为空: $BIN（先跑 scripts/build.sh）"; exit 2; }
 
+# W800 烧录链要求 payload 4 字节对齐（非对齐会校验失败/写入异常）
+python3 - "$BIN" <<'PYEOF'
+import sys
+p = sys.argv[1]
+d = open(p, 'rb').read()
+pad = (-len(d)) % 4
+if pad:
+    open(p, 'wb').write(d + b'\x00' * pad)
+    print(f"[pack] bin padded {pad} bytes -> {len(d)+pad}")
+PYEOF
+
 echo "[pack] ver=$VER"
 python3 "$SCRIPT_DIR/wm/bin2img.py" \
     --input-binary "$BIN" \

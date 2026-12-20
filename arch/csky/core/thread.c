@@ -7,6 +7,7 @@
 
 extern void z_thread_entry(k_thread_entry_t thread, void *arg1, void *arg2,
 			   void *arg3);
+extern void z_w800_led_mark(int n);
 
 void arch_new_thread(struct k_thread *thread, k_thread_stack_t *stack,
 		     char *stack_ptr, k_thread_entry_t entry, void *p1,

@@ -1,15 +1,16 @@
 /*
- * CSKY 线程态上下文切换（TSPEND 机制，rtt 项目 context_x804.S 实机验证）
+ * CSKY 线程态上下文切换 —— 直接切换版（不经 TSPEND 中断）
  *
  * int arch_swap(unsigned int key)
- *   - 调用时中断已锁（key = arch_irq_lock() 的 PSR 快照）
- *   - 置位 VIC TSPEND pending → psrset 开中断 → TSPEND(IRQ22, 最低优先级)
- *     立即进入 z_csky_tspend 完成切换
- *   - 线程被重新调度后 rte 回到 psrset 之后（EPSR/EPC 恢复），
- *     r0 = 现场恢复的 key → mtcr 恢复中断状态（Zephyr 语义：
- *     arch_swap 返回时调用者视为已解锁）→ 返回 swap_return_value
+ *   - 调用时中断已锁（key = PSR 快照）
+ *   - 保存当前线程现场帧 → current.sp = 帧底
+ *   - next = ready_q.cache → current = next → 恢复 next 帧 → rte
+ *   - 线程被重新调度（rte 回来）时从 .Lresume 继续
+ *
+ * 关键：非异常上下文里 mfcr epc 读到的是「上次异常返回地址」（垃圾），
+ * 不是当前 PC。所以保存的 epc 必须用 .Lresume 标签地址（lrw 得绝对
+ * 地址，链接期常数，== 当前 PC 定位）。
  */
-
 #include <zephyr/toolchain.h>
 #include <zephyr/linker/sections.h>
 #include <offsets_short.h>
@@ -19,20 +20,51 @@ GTEXT(arch_swap)
 GDATA(_kernel)
 
 SECTION_FUNC(TEXT, arch_swap)
-	/* 触发 TSPEND（pending set：0xE000EC08 写 bit0，IE 关时先挂起） */
-	lrw	r1, 0xE000EC08
-	movi	r2, 1
-	st.w	r2, (r1, 0)
+	/* 保存当前线程现场（68 字节帧） */
+	ipush
+	subi	sp, sp, 4
+	st.w	r15, (sp)
+	subi	sp, sp, 32
+	stm	r4-r11, (sp)
+	subi	sp, sp, 8
+	/* epc = .Lesc 地址（恢复时从这里继续）；epsr = 当前 PSR */
+	lrw	r0, .Lesc
+	mfcr	r1, psr
+	st.w	r0, (sp, 0)
+	st.w	r1, (sp, 4)
 
-	/* 开中断：TSPEND 立即抢占，线程在此切出 */
-	psrset	ee, ie
+	lrw	r2, _kernel
+	ldw	r3, (r2, _kernel_offset_to_current)
 
-	/* ——重新调度回来，从这继续（rte: PC=EPC、PSR=EPSR，IE=1）—— */
+	/* current.sp = 帧底；current.swap_return_value = -EAGAIN */
+	st.w	sp, (r3, _thread_offset_to_sp)
+	lrw	r4, -11
+	st.w	r4, (r3, _thread_offset_to_swap_return_value)
 
-	/* 恢复调用者的中断状态（key 含原 IE/EE） */
-	mtcr	r0, psr
+	/* next = ready_q.cache */
+	ldw	r5, (r2, _kernel_offset_to_ready_q_cache)
 
-	/* 返回值 = 当前线程 swap_return_value */
+	/* current = next */
+	st.w	r5, (r2, _kernel_offset_to_current)
+	ld.w	sp, (r5, _thread_offset_to_sp)
+
+	/* 恢复 next 现场并 rte */
+	ld.w	r0, (sp, 0)
+	ld.w	r1, (sp, 4)
+	mtcr	r0, epc
+	mtcr	r1, epsr
+	addi	sp, sp, 8
+	ldm	r4-r11, (sp)
+	addi	sp, sp, 32
+	ld.w	r15, (sp)
+	addi	sp, sp, 4
+	ipop
+	rte
+
+	/* 被重新调度回来（rte 到这里）：r0 = current->swap_return_value
+	 *（z_swap 的返回值），然后返回 z_swap 的调用者（r15 已由 RESTORE
+	 *  恢复 = z_swap_irqlock 的返回地址）。 */
+.Lesc:
 	lrw	r1, _kernel
 	ld.w	r1, (r1, _kernel_offset_to_current)
 	ld.w	r0, (r1, _thread_offset_to_swap_return_value)

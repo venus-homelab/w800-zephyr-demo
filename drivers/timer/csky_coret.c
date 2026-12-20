@@ -33,10 +33,20 @@ static void coret_isr(const void *arg)
 {
 	ARG_UNUSED(arg);
 
+	{
+		extern void z_w800_bt_mark(char c);
+		z_w800_bt_mark('T');	/* timer ISR 被调用 */
+	}
+
 	/* 读 CSR 即清中断标志（rtt 实证） */
 	(void)CORET_CSR;
 
 	sys_clock_announce(1);
+
+	{
+		extern void z_w800_bt_mark(char c);
+		z_w800_bt_mark('U');	/* sys_clock_announce 返回 */
+	}
 }
 
 void sys_clock_set_timeout(int32_t ticks, bool idle)
@@ -60,6 +70,7 @@ uint32_t sys_clock_cycle_get_32(void)
 static int sys_clock_driver_init(void)
 {
 	IRQ_CONNECT(IRQ_CORET, 0, coret_isr, NULL, 0);
+	arch_irq_enable(IRQ_CORET);	/* VIC ISER bit25（rtt board.c 同款） */
 
 	CORET_RVR = CYC_PER_TICK - 1u;
 	CORET_CVR = 0u;

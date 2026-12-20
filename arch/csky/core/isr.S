@@ -32,6 +32,10 @@ GTEXT(z_csky_irq_common)
 GTEXT(z_csky_fault)
 GTEXT(z_csky_enter_irq)
 GTEXT(z_csky_fatal_error)
+GTEXT(z_w800_bt_mark)
+GTEXT(z_w800_boot_trace)
+GTEXT(z_w800_bt_hex)
+GTEXT(z_w800_led_mark)
 GDATA(_kernel)
 
 /* 保存全现场到线程栈，结束后 sp 指向帧底 */
@@ -79,10 +83,19 @@ GDATA(_kernel)
  * 寄存器一致；切换后 rte 顺手恢复 next 线程的断点。
  */
 SECTION_FUNC(TEXT, z_csky_tspend)
+	/* 先关中断（rtt tspend_handler 第一行 psrclr ee,ie） */
+	psrclr	ee, ie
+
+	/* 清 TSPEND pending 状态（0xE000EC0C=0，rtt 的「清状态」同款）——
+	 * 不清的话 rte 回去 pending 还在 → 又立刻重入 → 无限 t 循环。 */
+	lrw	r1, 0xE000EC0C
+	movi	r2, 0
+	st.w	r2, (r1, 0)
+
 	SAVE_FULL_FRAME
 
 	lrw	r2, _kernel
-	ld.w	r3, (r2, _kernel_offset_to_current)
+	ldw	r3, (r2, _kernel_offset_to_current)
 
 	SAVE_CURRENT_AND_GET_NEXT
 
@@ -115,12 +128,20 @@ SECTION_FUNC(TEXT, z_csky_irq_common)
 	/* 弹回线程栈（sp 仍指向 IRQ 栈上存帧指针处） */
 	ld.w	sp, (sp, 0)
 
+	/* '1' 弹回线程栈后（打点会改 r0/r15，但帧已保存，无关） */
+	movi	r0, 49
+	jbsr	z_w800_bt_mark
+
 	/* 抢占检查：ready_q.cache != current ? */
 	lrw	r2, _kernel
 	ld.w	r3, (r2, _kernel_offset_to_current)
 	ld.w	r5, (r2, _kernel_offset_to_ready_q_cache)
 	cmpne	r5, r3
 	bf	.Lno_switch
+
+	/* '2' 进切换分支 */
+	movi	r0, 50
+	jbsr	z_w800_bt_mark
 
 	SAVE_CURRENT_AND_GET_NEXT
 	st.w	r5, (r2, _kernel_offset_to_current)

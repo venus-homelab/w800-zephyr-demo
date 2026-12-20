@@ -33,11 +33,24 @@
  * 0x80000340 为 FreeRTOS 对齐值，rtt 项目实机长期验证。 */
 #define Z_CSKY_PSR_INIT 0x80000340u
 
-/* VIC（ck804 中断控制器，TCIP 区域）与 TSPEND——rtt 项目实机验证值 */
+/* VIC（ck804 中断控制器）寄存器——按 SDK core_804.h 的 VIC_Type 布局
+ * （VIC_BASE = TCIP_BASE + 0x100 = 0xE000E100）：
+ *   ISER[0] @ +0x000 (0xE000E100)  set enable（IRQ 0-31）
+ *   ISER[1] @ +0x004 (0xE000E104)  set enable（IRQ 32-63）
+ *   ICER[0] @ +0x080 (0xE000E180)  clear enable
+ *   ISPR[0] @ +0x100 (0xE000E200)  set pend
+ *   ICPR[0] @ +0x180 (0xE000E280)  clear pend
+ *   IABR[0] @ +0x200 (0xE000E300)  active status
+ *   ISR     @ +0xB00 (0xE000EC00)  interrupt status
+ *   TSPEND  @ +0xB08 (0xE000EC08)  task pending
+ *   TSABR   @ +0xB0C (0xE000EC0C)  tspend acknowledge
+ *   TSPR    @ +0xB10 (0xE000EC10)  tspend priority
+ * 注意：之前把 ICER 写成了 0xE000E104（实际是 ISER[1]，使能 32-63 号中断）、
+ * ICPR 写成 0xE000E180（实际是 ICER[0]，清使能）——全部错位，已修正。 */
 #define Z_CSKY_VIC_ISER     (*(volatile uint32_t *)0xE000E100u)
-#define Z_CSKY_VIC_ICER     (*(volatile uint32_t *)0xE000E104u)
-#define Z_CSKY_VIC_ICPR     (*(volatile uint32_t *)0xE000E180u)
+#define Z_CSKY_VIC_ICER     (*(volatile uint32_t *)0xE000E180u)
 #define Z_CSKY_VIC_ISPR_GEN (*(volatile uint32_t *)0xE000E200u)
+#define Z_CSKY_VIC_ICPR     (*(volatile uint32_t *)0xE000E280u)
 #define Z_CSKY_VIC_IABR     (*(volatile uint32_t *)0xE000E300u)
 #define Z_CSKY_VIC_TSPEND_SET   (*(volatile uint32_t *)0xE000EC08u)
 #define Z_CSKY_VIC_TSPEND_CLR   (*(volatile uint32_t *)0xE000EC0Cu)

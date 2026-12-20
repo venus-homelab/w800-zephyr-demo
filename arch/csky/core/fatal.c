@@ -11,6 +11,24 @@ FUNC_NORETURN void z_csky_fatal_error(unsigned int reason,
 				      const struct arch_esf *esf)
 {
 	if (esf != NULL) {
+		/* 串口直出 fault 现场（LOG 未初始化时 LOG_ERR 是空操作）：
+		 * 'F' + epc 8hex + '/' + epsr 8hex，rtt 'X' 分支同款 */
+		extern void z_w800_bt_mark(char c);
+		extern void z_w800_bt_hex(unsigned int v);
+		z_w800_bt_mark('\r');
+		z_w800_bt_mark('\n');
+		z_w800_bt_mark('F');
+		z_w800_bt_hex(esf->epc);
+		z_w800_bt_mark('/');
+		z_w800_bt_hex(esf->epsr);
+		z_w800_bt_mark('/');
+		z_w800_bt_hex((unsigned int)esf->r0);
+		z_w800_bt_mark('/');
+		z_w800_bt_hex((unsigned int)esf->r15);
+		z_w800_bt_mark('/');
+		z_w800_bt_hex((unsigned int)esf->r4);
+		z_w800_bt_mark('/');
+		z_w800_bt_hex((unsigned int)esf->r13);
 		LOG_ERR(" epc: 0x%08lx", esf->epc);
 		LOG_ERR("epsr: 0x%08lx", esf->epsr);
 		LOG_ERR("  r0: 0x%08lx  r1: 0x%08lx", esf->r0, esf->r1);
