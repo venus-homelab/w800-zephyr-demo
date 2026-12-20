@@ -156,8 +156,11 @@ SECTION_FUNC(TEXT, z_csky_irq_common)
 SECTION_FUNC(TEXT, z_csky_fault)
 	SAVE_FULL_FRAME
 
-	mov	r0, sp			/* esf */
-	movi	r1, 2			/* K_ERR_CPU_EXCEPTION */
+	/* 参数顺序（x86/riscv 约定）：r0 = reason, r1 = esf
+	 * 注意 K_ERR_CPU_EXCEPTION = 0（fatal_types.h 枚举第一个）——
+	 * 之前传 2 被解释成 K_ERR_STACK_CHK_FAIL（"Stack overflow" 误报） */
+	movi	r0, 0			/* K_ERR_CPU_EXCEPTION */
+	mov	r1, sp			/* esf */
 	jbsr	z_csky_fatal_error
 
 .Lfault_hang:

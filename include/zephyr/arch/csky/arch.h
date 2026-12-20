@@ -82,12 +82,21 @@ static ALWAYS_INLINE unsigned int arch_irq_lock(void)
 
 	__asm__ volatile("mfcr %0, psr" : "=r"(key));
 	__asm__ volatile("psrclr ee, ie");
-	return key;
+	/* key 只保留 IE/EE 位——不能整 PSR 快照：mfcr psr 读回会丢 MM
+	 * 位（实测），unlock 写回整个 PSR 会把线程 PSR 的 MM 清零 → 锁死
+	 * （rtt 2026-12-09 实锤「无 MM 的 PSR 锁死」）。 */
+	return key & (Z_CSKY_PSR_IE | Z_CSKY_PSR_EE);
 }
 
 static ALWAYS_INLINE void arch_irq_unlock(unsigned int key)
 {
-	__asm__ volatile("mtcr %0, psr" : : "r"(key));
+	/* 只恢复 IE/EE 位（psrset/psrclr 不动其它位） */
+	if ((key & Z_CSKY_PSR_IE) != 0U) {
+		__asm__ volatile("psrset ie");
+		if ((key & Z_CSKY_PSR_EE) != 0U) {
+			__asm__ volatile("psrset ee");
+		}
+	}
 }
 
 static ALWAYS_INLINE bool arch_irq_unlocked(unsigned int key)

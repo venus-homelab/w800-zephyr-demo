@@ -31,12 +31,16 @@
  * FUN1 序列（wm_hal_gpio_iomux_func_sel case FUN1）：
  *   enable_af(af_sel 置位) + set_af1(sf_s1=0, af_s0=0) + 关上下拉 */
 #define W800_GPIOB_BASE 0x40011400u
+#define W800_GPIOB_DATA_EN (*(volatile uint32_t *)(W800_GPIOB_BASE + 0x04u))
+#define W800_GPIOB_DIR    (*(volatile uint32_t *)(W800_GPIOB_BASE + 0x08u))
 #define W800_GPIOB_AFSEL  (*(volatile uint32_t *)(W800_GPIOB_BASE + 0x10u))
 #define W800_GPIOB_SFS1   (*(volatile uint32_t *)(W800_GPIOB_BASE + 0x14u))
 #define W800_GPIOB_AFS0   (*(volatile uint32_t *)(W800_GPIOB_BASE + 0x18u))
 #define W800_GPIOB_PULLEN (*(volatile uint32_t *)(W800_GPIOB_BASE + 0x0Cu))
 #define W800_GPIOB_DNENA  (*(volatile uint32_t *)(W800_GPIOB_BASE + 0x1Cu))
 #define W800_UART0_PINS   ((1u << 3) | (1u << 4))	/* GPIO35(TX) GPIO36(RX) */
+
+volatile uint32_t z_w800_pollin_calls;	/* 诊断：poll_in 被调用次数 */
 
 #define UART_TXFIFO_CNT(s) ((s) & 0x3Fu)
 #define UART_RXFIFO_CNT(s) (((s) >> 6) & 0x3Fu)
@@ -56,11 +60,17 @@ static ALWAYS_INLINE void uart_w800_clk_gate(void)
  * SDK device_table 的 fun1 补齐（wm_hal_gpio_iomux_func_sel 同款）。 */
 static void uart_w800_pinmux_init(void)
 {
+	uint32_t rx_pin = (1u << 4);	/* GPIO36 = UART0_RX */
+
 	W800_GPIOB_PULLEN &= ~W800_UART0_PINS;
 	W800_GPIOB_DNENA &= ~W800_UART0_PINS;
 	W800_GPIOB_SFS1 &= ~W800_UART0_PINS;
 	W800_GPIOB_AFS0 &= ~W800_UART0_PINS;
 	W800_GPIOB_AFSEL |= W800_UART0_PINS;
+	/* RX 引脚设输入方向（dir=0）+ data_en（数据窗口）——SDK 的 iomux
+	 * 没明确做这两步，但 dir=1（输出）会挡住 RX 输入。 */
+	W800_GPIOB_DIR &= ~rx_pin;
+	W800_GPIOB_DATA_EN |= rx_pin;
 }
 
 /* 打开 line_ctrl 的 tx_en/rx_en（bit6/bit7）——bootloader 只配了 TX，
@@ -78,6 +88,7 @@ static int uart_w800_poll_in(const struct device *dev, unsigned char *c)
 	uint32_t stat;
 
 	uart_w800_clk_gate();
+	z_w800_pollin_calls++;
 	stat = sys_read32(cfg->base + W800_UART_FIFO_STAT);
 	if (UART_RXFIFO_CNT(stat) == 0u) {
 		return -1;
@@ -85,6 +96,7 @@ static int uart_w800_poll_in(const struct device *dev, unsigned char *c)
 	*c = (unsigned char)(sys_read32(cfg->base + W800_UART_RX) & 0xFFu);
 	return 0;
 }
+
 
 static void uart_w800_poll_out(const struct device *dev, unsigned char c)
 {

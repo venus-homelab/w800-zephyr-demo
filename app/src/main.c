@@ -59,6 +59,45 @@ SHELL_CMD_ARG_REGISTER(led_on, NULL, "LED on", cmd_led_on, 1, 0);
 SHELL_CMD_ARG_REGISTER(led_off, NULL, "LED off", cmd_led_off, 1, 0);
 SHELL_CMD_ARG_REGISTER(led_toggle, NULL, "LED toggle", cmd_led_toggle, 1, 0);
 
+extern volatile uint32_t z_w800_pollin_calls;
+static volatile uint32_t timer_ticks;
+
+static void test_timer_cb(struct k_timer *timer)
+{
+	ARG_UNUSED(timer);
+	timer_ticks++;
+}
+
+static struct k_timer probe_timer;
+
+static void probe_entry(void *p1, void *p2, void *p3)
+{
+	extern void z_w800_bt_mark(char c);
+	extern void z_w800_bt_hex(unsigned int v);
+
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+	k_timer_init(&probe_timer, test_timer_cb, NULL);
+	k_timer_start(&probe_timer, K_MSEC(100), K_MSEC(100));
+	while (1) {
+		uint32_t fs = *(volatile uint32_t *)0x4001061Cu;
+
+		z_w800_bt_mark('\r');
+		z_w800_bt_mark('\n');
+		z_w800_bt_mark('c');
+		z_w800_bt_hex(z_w800_pollin_calls);
+		z_w800_bt_mark(' ');
+		z_w800_bt_hex(fs);
+		z_w800_bt_mark(' ');
+		z_w800_bt_mark('t');
+		z_w800_bt_hex(timer_ticks);
+		k_sleep(K_MSEC(1000));
+	}
+}
+
+K_THREAD_DEFINE(probe_tid, 1024, probe_entry, NULL, NULL, NULL, 5, 0, 0);
+
 int main(void)
 {
 	LOG_INF("W800 Zephyr demo (CLI + LED)");
