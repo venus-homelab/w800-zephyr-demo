@@ -46,6 +46,11 @@ void z_w800_bt_mark(char c)
 		while (((*fifo & 0x3Fu) >= 32u) && --guard) {
 		}
 		*tx = (uint8_t)c;
+		/* 恢复 PSR 时保证 MM 位（bit9）置位：mfcr psr 读回可能缺
+		 * MM 位（实测探测 m 小写）——写回无 MM 的 PSR 在 W800 上会
+		 * 锁死（rtt 2026-12-09 实锤）。BT_MARK 在运行期线程调用时
+		 * 这个 bug 表现为 F 风暴。 */
+		psr_save |= (1u << 9);
 		__asm__ volatile("mtcr %0, psr" : : "r"(psr_save));
 	}
 }

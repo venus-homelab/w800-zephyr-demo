@@ -25,6 +25,19 @@
 #define W800_UART_TX        0x20u
 #define W800_UART_RX        0x30u
 
+/* GPIOB 引脚复用（SDK device_table: UART0 TX=GPIO35, RX=GPIO36, 均 FUN1）
+ * GPIOB base 0x40011400：af_sel@+0x10 / sf_s1@+0x14 / af_s0@+0x18 /
+ * pull_en@+0x0C / dn_ena@+0x1C
+ * FUN1 序列（wm_hal_gpio_iomux_func_sel case FUN1）：
+ *   enable_af(af_sel 置位) + set_af1(sf_s1=0, af_s0=0) + 关上下拉 */
+#define W800_GPIOB_BASE 0x40011400u
+#define W800_GPIOB_AFSEL  (*(volatile uint32_t *)(W800_GPIOB_BASE + 0x10u))
+#define W800_GPIOB_SFS1   (*(volatile uint32_t *)(W800_GPIOB_BASE + 0x14u))
+#define W800_GPIOB_AFS0   (*(volatile uint32_t *)(W800_GPIOB_BASE + 0x18u))
+#define W800_GPIOB_PULLEN (*(volatile uint32_t *)(W800_GPIOB_BASE + 0x0Cu))
+#define W800_GPIOB_DNENA  (*(volatile uint32_t *)(W800_GPIOB_BASE + 0x1Cu))
+#define W800_UART0_PINS   ((1u << 3) | (1u << 4))	/* GPIO35(TX) GPIO36(RX) */
+
 #define UART_TXFIFO_CNT(s) ((s) & 0x3Fu)
 #define UART_RXFIFO_CNT(s) (((s) >> 6) & 0x3Fu)
 
@@ -36,6 +49,27 @@ struct uart_w800_config {
 static ALWAYS_INLINE void uart_w800_clk_gate(void)
 {
 	W800_CLK_EN_REG |= W800_CLK_UART0;
+}
+
+/* 配 UART0 引脚复用：GPIO35/36 → FUN1（af_sel=1, sf_s1=0, af_s0=0）；
+ * 不开着上下拉。bootloader 可能没配 RX（我们没 RX 数据），按
+ * SDK device_table 的 fun1 补齐（wm_hal_gpio_iomux_func_sel 同款）。 */
+static void uart_w800_pinmux_init(void)
+{
+	W800_GPIOB_PULLEN &= ~W800_UART0_PINS;
+	W800_GPIOB_DNENA &= ~W800_UART0_PINS;
+	W800_GPIOB_SFS1 &= ~W800_UART0_PINS;
+	W800_GPIOB_AFS0 &= ~W800_UART0_PINS;
+	W800_GPIOB_AFSEL |= W800_UART0_PINS;
+}
+
+/* 打开 line_ctrl 的 tx_en/rx_en（bit6/bit7）——bootloader 只配了 TX，
+ * RX 可能没使能。SDK line_ctrl: bit6=tx_en, bit7=rx_en。 */
+static void uart_w800_line_enable(uintptr_t base)
+{
+	volatile uint32_t *lc = (volatile uint32_t *)(base + 0x00u);
+
+	*lc |= (1u << 6) | (1u << 7);
 }
 
 static int uart_w800_poll_in(const struct device *dev, unsigned char *c)
@@ -72,11 +106,21 @@ static const struct uart_driver_api uart_w800_api = {
 	.poll_out = uart_w800_poll_out,
 };
 
+static int uart_w800_init(const struct device *dev)
+{
+	const struct uart_w800_config *cfg = dev->config;
+
+	uart_w800_pinmux_init();
+	uart_w800_line_enable(cfg->base);
+	return 0;
+}
+
 #define UART_W800_INIT(n)						\
 	static const struct uart_w800_config uart_w800_cfg_##n = {	\
 		.base = DT_INST_REG_ADDR(n),				\
 	};								\
-	DEVICE_DT_INST_DEFINE(n, NULL, NULL, NULL, &uart_w800_cfg_##n,	\
+	DEVICE_DT_INST_DEFINE(n, uart_w800_init, NULL, NULL,		\
+			      &uart_w800_cfg_##n,			\
 			      PRE_KERNEL_1, CONFIG_SERIAL_INIT_PRIORITY,\
 			      &uart_w800_api);
 

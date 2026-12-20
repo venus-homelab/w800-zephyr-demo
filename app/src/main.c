@@ -59,38 +59,6 @@ SHELL_CMD_ARG_REGISTER(led_on, NULL, "LED on", cmd_led_on, 1, 0);
 SHELL_CMD_ARG_REGISTER(led_off, NULL, "LED off", cmd_led_off, 1, 0);
 SHELL_CMD_ARG_REGISTER(led_toggle, NULL, "LED toggle", cmd_led_toggle, 1, 0);
 
-/* 诊断线程：验证 k_sleep/tick + uart_poll_in 是否能收到字节 */
-static void diag_entry(void *p1, void *p2, void *p3)
-{
-	const struct device *uart = DEVICE_DT_GET(DT_CHOSEN(zephyr_console));
-
-	ARG_UNUSED(p1);
-	ARG_UNUSED(p2);
-	ARG_UNUSED(p3);
-	if (!device_is_ready(uart)) {
-		LOG_ERR("uart not ready");
-		return;
-	}
-	while (1) {
-		unsigned char c;
-		int got = 0;
-
-		/* 每 100ms 轮询一次 RX */
-		while (uart_poll_in(uart, &c) == 0) {
-			got++;
-		}
-		if (got) {
-			/* 收到字节 → LED 亮一下 */
-			gpio_pin_set_dt(&led, 1);
-			k_sleep(K_MSEC(100));
-			gpio_pin_set_dt(&led, 0);
-		}
-		k_sleep(K_MSEC(100));
-	}
-}
-
-K_THREAD_DEFINE(diag_tid, 1024, diag_entry, NULL, NULL, NULL, 5, 0, 0);
-
 int main(void)
 {
 	LOG_INF("W800 Zephyr demo (CLI + LED)");
