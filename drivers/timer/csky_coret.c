@@ -29,13 +29,10 @@
 #define CYC_PER_TICK ((uint32_t)(sys_clock_hw_cycles_per_sec() / \
 				 CONFIG_SYS_CLOCK_TICKS_PER_SEC))
 
-volatile uint32_t z_w800_tick_count;	/* 诊断：tick ISR 进入次数 */
-
 static void coret_isr(const void *arg)
 {
 	ARG_UNUSED(arg);
 
-	z_w800_tick_count++;
 	/* 读 CSR 即清中断标志（rtt 实证） */
 	(void)CORET_CSR;
 
