@@ -171,3 +171,13 @@ void z_w800_boot_trace(void)
 	while (1) {
 	}
 }
+
+/* epc 合法性检查：不在代码区 [0x0800f400, 0x08200000) 就报 'B'+epc */
+void z_w800_epc_check(uint32_t epc)
+{
+	if (epc >= 0x0800f400u && epc < 0x08200000u) {
+		return;
+	}
+	z_w800_bt_mark('B');
+	z_w800_bt_hex(epc);
+}

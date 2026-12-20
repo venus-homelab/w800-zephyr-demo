@@ -56,6 +56,15 @@ GDATA(_kernel)
 .macro RESTORE_FULL_FRAME_AND_RTE
 	ld.w	r0, (sp, 0)
 	ld.w	r1, (sp, 4)
+	/* 检查帧的 epc 是否合法（不在代码区打 'B'+epc 报警）。
+	 * 保存 r0/r1/r2（C 调用破坏 caller-saved）。 */
+	subi	sp, sp, 8
+	st.w	r0, (sp, 0)
+	st.w	r1, (sp, 4)
+	jbsr	z_w800_epc_check
+	ld.w	r0, (sp, 0)
+	ld.w	r1, (sp, 4)
+	addi	sp, sp, 8
 	mtcr	r0, epc
 	mtcr	r1, epsr
 	addi	sp, sp, 8
@@ -154,6 +163,11 @@ SECTION_FUNC(TEXT, z_csky_irq_common)
  * CPU 异常（向量 1-21、23-31）：全现场保存后进 fatal（不返回）
  */
 SECTION_FUNC(TEXT, z_csky_fault)
+	/* 调试：SAVE_FULL_FRAME 之前先读一次 epc 打 hex——看「(SAVE 前)」
+	 * 的 epc 是否正常（若 2 则说明异常时 epc 本身就是 2） */
+	mfcr	r0, epc
+	jbsr	z_w800_bt_hex
+
 	SAVE_FULL_FRAME
 
 	/* 参数顺序（x86/riscv 约定）：r0 = reason, r1 = esf
