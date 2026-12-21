@@ -47,6 +47,16 @@ static void ota_putc(uint8_t c)
 	uart_poll_out(ota_console(), c);
 }
 
+/* 直接走 UART 输出一行（绕过 shell 的输出缓冲：ota 是 raw 字节流协议，
+ * 期间 shell 线程被阻塞占据，shell_print 的缓冲 flush 时机不可控——
+ * 实测 READY 的剩余部分会被后来的 ota_putc 打点插队）。 */
+static void ota_puts(const char *s)
+{
+	while (*s) {
+		ota_putc((uint8_t)*s++);
+	}
+}
+
 /* ---------------- 接收状态 ---------------- */
 static struct {
 	int active;
@@ -218,13 +228,12 @@ static void ota_finish(const struct shell *sh)
 	}
 	ota_finished = 1;
 	if (ota_err) {
-		shell_print(sh, "OTA ERR err=%d", ota_err);
+		shell_print(sh, "\r\nOTA ERR err=%d\r\n", ota_err);
 	} else {
-		shell_print(sh, "OTA OK len=%u crc=%08x",
+		shell_print(sh, "\r\nOTA OK len=%u crc=%08x\r\n",
 			    (unsigned int)rx.real_total,
 			    (unsigned int)(ota_crc ^ 0xFFFFFFFFu));
 	}
-	shell_set_bypass(sh, NULL);
 }
 
 /* 处理一段有效镜像 [abs_off, abs_off+n)：头 64B 单独留存并解析 img_len，
@@ -232,6 +241,8 @@ static void ota_finish(const struct shell *sh)
 static int ota_process(uint32_t abs_off, const uint8_t *d, uint32_t n)
 {
 	uint32_t i = 0;
+
+
 
 	while (i < n) {
 		uint32_t cur = abs_off + i;
@@ -295,42 +306,82 @@ static int ota_process(uint32_t abs_off, const uint8_t *d, uint32_t n)
 	return 0;
 }
 
-/* bypass 回调：每满 64B 处理一块并回 ACK；有效镜像收齐即结束 */
-static void ota_bypass(const struct shell *sh, uint8_t *data, size_t len)
+/* 阻塞接收：在 shell 命令 handler 里直接轮询 UART（不用 shell_set_bypass）。
+ * 为什么不用 bypass：bypass 的唤醒靠 RXRDY 信号 + shell 16B 读缓冲，时序
+ * 脆弱（实测 ota-send 首块 no ACK、残留数据串扰、ota begin 行尾的 \n 被
+ * 当成数据让镜像错位 1 字节）。阻塞接收完全由本函数掌控，简单可靠。 */
+static void ota_blocking_recv(const struct shell *sh, uint32_t total)
 {
-	size_t i;
+	uint32_t got = 0;
+	uint32_t last_rx = k_uptime_get_32();
 
-	for (i = 0; i < len && !ota_finished; i++) {
-		rx.chunk[rx.fill++] = data[i];
-		if (rx.fill < OTA_CHUNK) {
+	/* 从 shell transport 的 ring buffer 读（不要直接 uart_poll_in：shell 的
+	 * polling timer 每 10ms 会把 UART RX FIFO 读空进 ring buffer，直接
+	 * 读 UART 会跟它抢数据）。shell transport 的 read 是线程安全的。 */
+	while (got < total) {
+		uint8_t buf[16];
+		size_t cnt = 0;
+		size_t k;
+
+		/* 双路读：先取 shell ring buffer（timer 搬进去的），没有则直读
+		 * UART FIFO（timer 没跑时数据还在 FIFO）。两者都试，不会漏字节。 */
+		(void)sh->iface->api->read(sh->iface, buf, sizeof(buf), &cnt);
+		if (cnt == 0) {
+			uint8_t d17;
+
+			if (uart_poll_in(ota_console(), &d17) == 0) {
+				buf[0] = d17;
+				cnt = 1;
+			}
+		}
+		if (cnt == 0) {
+			if ((k_uptime_get_32() - last_rx) > 10000u) {
+				shell_print(sh, "OTA ERR timeout at %u", got);
+				return;
+			}
+			k_sleep(K_MSEC(1));
 			continue;
 		}
-		rx.fill = 0;
-		/* 本块属于有效镜像的字节数（头部 64B 总是有效；之后按 real_total 截） */
-		{
-			uint32_t valid = OTA_CHUNK;
-			uint32_t before = rx.received;
+		last_rx = k_uptime_get_32();
+		for (k = 0; k < cnt; k++) {
+			uint8_t c = buf[k];
 
-			rx.received += OTA_CHUNK;
-			if (ota_payload_phase) {
-				if (before >= rx.real_total) {
-					valid = 0;
-				} else if (before + OTA_CHUNK > rx.real_total) {
-					valid = rx.real_total - before;
+			rx.chunk[rx.fill++] = c;
+			if (rx.fill < OTA_CHUNK) {
+				continue;
+			}
+			rx.fill = 0;
+			got += OTA_CHUNK;
+			{
+				uint32_t valid = OTA_CHUNK;
+				uint32_t before = rx.received;
+
+				rx.received += OTA_CHUNK;
+				if (ota_payload_phase) {
+					if (before >= rx.real_total) {
+						valid = 0;
+					} else if (before + OTA_CHUNK > rx.real_total) {
+						valid = rx.real_total - before;
+					}
+				}
+				if (valid) {
+					int pr = ota_process(before, rx.chunk, valid);
+
+					if (pr != 0) {
+						ota_err = pr;
+						ota_finish(sh);
+						return;
+					}
 				}
 			}
-			if (valid && ota_process(before, rx.chunk, valid) != 0) {
-				ota_err = -EIO;
+			ota_putc(OTA_ACK);
+			if (ota_payload_phase && rx.received >= rx.real_total) {
 				ota_finish(sh);
 				return;
 			}
 		}
-		ota_putc(OTA_ACK);
-		if (ota_payload_phase && rx.received >= rx.real_total) {
-			ota_finish(sh);
-			return;
-		}
 	}
+	ota_finish(sh);
 }
 
 /* ---------------- shell 命令 ---------------- */
@@ -351,8 +402,48 @@ static int cmd_ota_begin(const struct shell *sh, size_t argc, char **argv)
 	}
 	ota_rx_reset();
 	rx.active = 1;
-	shell_print(sh, "OTA READY total=%u", (unsigned int)v);
-	shell_set_bypass(sh, ota_bypass);
+	/* 清掉残留字节（上一轮/行尾）：ring buffer（shell polling timer 搬进去
+	 * 的，含 \r\n 的 \n）+ UART RX FIFO 都要清，否则镜像头部错位 1 字节
+	 * （实测 err=-28 ENOSPC）。 */
+	{
+		uint8_t junk[16];
+		size_t cnt = 0;
+
+		do {
+			(void)sh->iface->api->read(sh->iface, junk, sizeof(junk), &cnt);
+		} while (cnt > 0);
+		while (uart_poll_in(ota_console(), (uint8_t *)junk) == 0) {
+		}
+	}
+	{
+		char msg[32];
+		int n = 0;
+		uint32_t vv = (uint32_t)v;
+		const char *p = "OTA READY total=";
+
+		while (*p) {
+			msg[n++] = *p++;
+		}
+		{
+			char tmp[12];
+			int t = 0;
+
+			if (vv == 0) {
+				tmp[t++] = '0';
+			}
+			while (vv) {
+				tmp[t++] = (char)('0' + (vv % 10));
+				vv /= 10;
+			}
+			while (t) {
+				msg[n++] = tmp[--t];
+			}
+		}
+		msg[n++] = '\n';
+		msg[n] = '\0';
+		ota_puts(msg);
+	}
+	ota_blocking_recv(sh, (uint32_t)v);
 	return 0;
 }
 
@@ -361,7 +452,6 @@ static int cmd_ota_abort(const struct shell *sh, size_t argc, char **argv)
 	ARG_UNUSED(argc);
 	ARG_UNUSED(argv);
 	ota_rx_reset();
-	shell_set_bypass(sh, NULL);
 	shell_print(sh, "OTA ABORT");
 	return 0;
 }

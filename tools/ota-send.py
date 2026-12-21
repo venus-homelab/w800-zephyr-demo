@@ -61,9 +61,29 @@ def main():
     s.reset_input_buffer()
     time.sleep(0.2)
 
-    s.write(b"\r\n"); s.flush(); time.sleep(0.2)
+    # 先确认设备在 shell 提示符态（若不是，多半卡在 bypass）
+    s.write(b"\r\n"); s.flush()
+    t0 = time.time()
+    probe = bytearray()
+    while time.time() - t0 < 2.0:
+        if s.in_waiting:
+            probe += s.read(s.in_waiting)
+            if b"uart:~$" in probe or b"uart:~$" in probe.replace(b"\x1b", b""):
+                break
+        else:
+            time.sleep(0.002)
+    if b"$" not in probe:
+        print("[ota] 设备没有回 shell 提示符（可能卡在 bypass），请先复位设备")
+        print("      probe:", repr(bytes(probe)[:120]))
+        return 5
+    s.reset_input_buffer()
     s.write(f"ota begin {padded}\r\n".encode()); s.flush()
+    # 等 READY 行完整（"OTA READY total=NNNN\r\n"）——只等 "OTA READY" 会
+    # 在图一到达就发数据，此时行尾输出跟数据撞在一起。
     wait_for(s, b"OTA READY", 5.0)
+    time.sleep(0.3)
+    # 清掉 READY 行的尾巴（total=NNNN\r\n），避免被当成 ACK 之前的噪声
+    s.reset_input_buffer()
     print(f"\n[ota] sending {len(data)}B ({padded}B padded, {padded//CHUNK} chunks)")
 
     t0 = time.time()
@@ -71,15 +91,15 @@ def main():
         s.write(data_p[i:i + CHUNK]); s.flush()
         t1 = time.time()
         while time.time() - t1 < 5.0:
-            if s.in_waiting:
-                b = s.read(1)
-                if b == bytes([ACK]):
-                    break
-                if b == bytes([NAK]):
-                    print(f"\n[ota] NAK at {i}")
-                    return 3
-            else:
-                time.sleep(0.001)
+            b = s.read(1)
+            if b == bytes([ACK]):
+                break
+            if b == bytes([NAK]):
+                print(f"\n[ota] NAK at {i}")
+                return 3
+            if b:
+                sys.stdout.buffer.write(b)
+                sys.stdout.buffer.flush()
         else:
             print(f"\n[ota] no ACK at chunk {i//CHUNK}")
             return 4
