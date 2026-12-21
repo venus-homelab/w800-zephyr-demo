@@ -59,10 +59,27 @@ SHELL_CMD_ARG_REGISTER(led_on, NULL, "LED on", cmd_led_on, 1, 0);
 SHELL_CMD_ARG_REGISTER(led_off, NULL, "LED off", cmd_led_off, 1, 0);
 SHELL_CMD_ARG_REGISTER(led_toggle, NULL, "LED toggle", cmd_led_toggle, 1, 0);
 
+
+/* 版本字符串（与 VERSION 文件 / img 头 ver 字段一致；build 时由 CMake 传入） */
+#ifndef APP_VERSION
+#define APP_VERSION "0.1.0"
+#endif
+
+static int cmd_version(const struct shell *sh, size_t argc, char **argv)
+{
+	ARG_UNUSED(argc);
+	ARG_UNUSED(argv);
+
+	shell_print(sh, "W800 Zephyr demo v%s", APP_VERSION);
+	return 0;
+}
+
+SHELL_CMD_ARG_REGISTER(version, NULL, "Show firmware version", cmd_version, 1, 0);
+
 int main(void)
 {
 	LOG_INF("W800 Zephyr demo (CLI + LED)");
 	LOG_INF("chip: WinnerMicro W800 (CK804EF) | board: HH-SLNPT10x");
-	LOG_INF("shell commands: led_on / led_off / led_toggle");
+	LOG_INF("shell commands: led_on / led_off / led_toggle / version");
 	return 0;
 }
