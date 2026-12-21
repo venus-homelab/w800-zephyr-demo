@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: Apache-2.0
+
+config W800_OTA
+	bool "W800 serial OTA (shell bypass receive + app_ota write + self-copy)"
+	default y
+	depends on FLASH_W800
+	select FLASH_HAS_DRIVER_ENABLED

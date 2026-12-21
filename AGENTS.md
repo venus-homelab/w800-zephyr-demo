@@ -30,14 +30,25 @@
 | LED | GPIOB base 0x40011400：data=+0x00 / data_en=+0x04 / dir=+0x08 / af_sel=+0x10；PB8=bit8；初始化三件套=关 af_sel 复用+dir 输出+data_en 使能；**低电平点亮** |
 | 堆栈 | RTT 版经验：独立 IRQ 栈 8KB（ISR 深链溢出教训）；主堆 __bss_end__~0x20028000 |
 
-## 构建 / 烧录 / 验证
+## 构建 / 打包 / 烧录 / 验证
+
+**规矩（用户 2026-12-21 明确，之前反复违规）**：
+1. **打包与烧录必须分 2 步**，不要串在一条命令里——防止打包失败后烧录照跑把坏包写进设备。
+2. **烧录前在对话里直接提示**「请长按 RESET 3 秒以上再松手」（直接文字，不要用提问卡片）。
+3. **要从启动抓日志，烧录后再提示**「短按一次 RESET」再开抓——正常烧录结束会自动复位，
+   抓系列脚本来不及抓启动输出。
+4. 一次只做一步：构建 → 确认产物（看 `build/zephyr/zephyr.elf` 的 mtime，防止 build
+   失败但 pack 用旧 bin）→ 打包 → 提示复位 → 烧录 → 提示短按 RESET → 抓日志。
 
 ```shell
-# 构建（vendor/zephyr 由 scripts/bootstrap-zephyr.sh 生成，不入库）
+# 1) 构建（vendor/zephyr 由 scripts/bootstrap-zephyr.sh 生成，不入库）
 ./scripts/build.sh                       # west-less: cmake 直接构建 app
-# 打包烧录（零 SDK 引用，tools/ 全自足）
+ls -la build/zephyr/zephyr.elf           # 看 mtime 确认是新的
+# 2) 打包（零 SDK 引用，tools/ 全自足）
 bash tools/pack-fls.sh                   # zephyr.bin → zephyr.img → zephyr.fls
-python3 tools/flash-full.py build/zephyr/zephyr.fls   # 起脚本后按一次 RESET
+# 3) 烧录（单独一步；先在对话里提示：请长按 RESET 3 秒以上再松手）
+python3 tools/flash-full.py build/zephyr/zephyr.fls
+# 4) 要抓启动日志：提示「短按一次 RESET」后再开串口读
 ```
 
 ## 工程结构

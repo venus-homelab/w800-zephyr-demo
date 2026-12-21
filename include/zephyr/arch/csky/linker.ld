@@ -9,6 +9,10 @@
 #include <zephyr/linker/linker-defs.h>
 #include <zephyr/linker/linker-tool.h>
 
+/* Zephyr 通用 ramfunc.ld 使用 MPU_ALIGN()，CSKY 无 MPU 概念——给个 fallback，
+ * 否则 CONFIG_ARCH_HAS_RAMFUNC_SUPPORT 触发的通用片段展开成未定义符号 */
+#define MPU_ALIGN(region_size) . = ALIGN(4)
+
 #define _VECTOR_SECTION_NAME        vectors
 #define _RESET_SECTION_NAME         reset
 #define _VDATA_SECTION_NAME         vdata
@@ -61,7 +65,10 @@ SECTIONS
 	. = ALIGN(4);
 	*(.text)
 	*(".text.*")
+	*(.TEXT.*)
+	*(".TEXT.*")
 	*(.gnu.linkonce.t.*)
+	*(.gnu.linkonce.T.*)
     } GROUP_LINK_IN(REGION_TEXT)
 
     __rodata_region_start = .;

@@ -6,6 +6,7 @@ config CSKY
 	select ARCH_IS_SET
 	select ATOMIC_OPERATIONS_C
 	select GEN_ISR_TABLES
+	select ARCH_HAS_RAMFUNC_SUPPORT
 	imply XIP
 	help
 	  CSKY architecture (WinnerMicro W800 CK804EF etc.)

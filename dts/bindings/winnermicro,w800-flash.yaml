@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: Apache-2.0
+
+description: WinnerMicro W800 internal flash controller (register level)
+
+compatible: "winnermicro,w800-flash"
+
+include: [flash-controller.yaml]
+
+properties:
+  reg:
+    required: true
+  page-size:
+    type: int
+    default: 256
+  sector-size:
+    type: int
+    default: 4096
