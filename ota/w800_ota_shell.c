@@ -24,6 +24,7 @@
 #include <zephyr/kernel.h>
 #include <zephyr/shell/shell.h>
 #include <zephyr/shell/shell_backend.h>
+#include <zephyr/shell/shell_uart.h>
 #include <zephyr/drivers/uart.h>
 #include <zephyr/drivers/flash.h>
 #include <zephyr/logging/log.h>
@@ -197,17 +198,52 @@ static int ota_check_header(void)
 	if (upg_addr != 0u && upg_addr != 0x08000000u + W800_OTA_PART_OFF) {
 		return -EINVAL;
 	}
-	if (le32(ota_hdr + 60) != (ota_crc_hdr ^ 0xFFFFFFFFu)) {
+	if (le32(ota_hdr + 60) != ota_crc_hdr) {
+		ota_putc('H');
+		ota_putc('C');
+		ota_putc('X');
+		{
+			static const char hx[] = "0123456789abcdef";
+			uint32_t a = le32(ota_hdr + 60);
+			uint32_t b2 = ota_crc_hdr;
+			int i;
+			for (i = 28; i >= 0; i -= 4) { ota_putc(hx[(a >> i) & 0xF]); }
+			ota_putc(' ');
+			for (i = 28; i >= 0; i -= 4) { ota_putc(hx[(b2 >> i) & 0xF]); }
+		}
 		return -EBADMSG;
 	}
 	{
 		uint32_t org = le32(ota_hdr + 24);
 
-		if (org != 0u && org != (ota_crc ^ 0xFFFFFFFFu)) {
+		if (org != 0u && org != ota_crc) {
+			ota_putc('O');
+			ota_putc('C');
+			ota_putc('X');
+			{
+				static const char hx[] = "0123456789abcdef";
+				uint32_t a = org;
+				uint32_t b2 = ota_crc;
+				int i;
+				for (i = 28; i >= 0; i -= 4) { ota_putc(hx[(a >> i) & 0xF]); }
+				ota_putc(' ');
+				for (i = 28; i >= 0; i -= 4) { ota_putc(hx[(b2 >> i) & 0xF]); }
+			}
 			return -EBADMSG;
 		}
 	}
 	return 0;
+}
+
+
+/* 恢复 shell polling timer（OTA 接收结束后必须恢复，否则 shell 收不到输入） */
+static void ota_restore_shell_rx(const struct shell *sh)
+{
+	struct shell_uart_polling *sh_uart =
+		(struct shell_uart_polling *)sh->iface->ctx;
+
+	k_timer_start(&sh_uart->rx_timer, K_MSEC(CONFIG_SHELL_BACKEND_SERIAL_RX_POLL_PERIOD),
+		      K_MSEC(CONFIG_SHELL_BACKEND_SERIAL_RX_POLL_PERIOD));
 }
 
 static void ota_finish(const struct shell *sh)
@@ -236,8 +272,9 @@ static void ota_finish(const struct shell *sh)
 	} else {
 		shell_print(sh, "\r\nOTA OK len=%u crc=%08x\r\n",
 			    (unsigned int)rx.real_total,
-			    (unsigned int)(ota_crc ^ 0xFFFFFFFFu));
+			    (unsigned int)ota_crc);
 	}
+	ota_restore_shell_rx(sh);
 }
 
 /* 处理一段有效镜像 [abs_off, abs_off+n)：头 64B 单独留存并解析 img_len，
@@ -341,9 +378,12 @@ static void ota_blocking_recv(const struct shell *sh, uint32_t total)
 		if (cnt == 0) {
 			if ((k_uptime_get_32() - last_rx) > 10000u) {
 				shell_print(sh, "OTA ERR timeout at %u", got);
+				ota_restore_shell_rx(sh);
 				return;
 			}
-			k_sleep(K_MSEC(1));
+			/* 忙轮询（不用 k_sleep）：k_sleep(1ms) 实际可能睡 1~2 tick →
+			 * 吞吐 < 115200 线速 → FIFO(64B) 溢 → 丢字节 → 块错位
+			 * （实测 chunk1 无 ACK、chunk2 才 ACK = 缺字节在等下一块补）。 */
 			continue;
 		}
 		last_rx = k_uptime_get_32();
@@ -446,6 +486,14 @@ static int cmd_ota_begin(const struct shell *sh, size_t argc, char **argv)
 		msg[n++] = '\n';
 		msg[n] = '\0';
 		ota_puts(msg);
+	}
+	{
+		/* 停掉 shell polling backend 的 RX 定时器：它每 10ms 把 UART RX
+		 * FIFO 读空搬进 shell ring buffer，会和我们的接收抢字节（实测
+		 * 时好时坏的根因）。OTA 期间由 ota_blocking_recv 独占 UART RX。 */
+		struct shell_uart_polling *sh_uart =
+			(struct shell_uart_polling *)sh->iface->ctx;
+		k_timer_stop(&sh_uart->rx_timer);
 	}
 	ota_blocking_recv(sh, (uint32_t)v);
 	return 0;

@@ -2,12 +2,19 @@
 """
 ota-send.py —— 串口 OTA 发送器（配合设备端 `ota` shell 命令）
 
-协议（ACK 分块，防 shell polling RX ring 溢出）：
-  1) 发 `ota begin <padded_total>`（padded_total = img 长度向上取 64 整数倍）
-     等 "OTA READY"
-  2) 按 64B 分块发送 img（末块补 0xFF 到 64B），每块等设备回 ACK(0x06)
-  3) 设备收齐 image 后打印 "OTA OK len=<n> crc=<x>"（或 "OTA ERR ..."）
-  4) 可选 --commit：发 `ota commit`（RAM 自搬 + WDT 复位 → bootloader 起新固件）
+照 w800-rtt-demo/tools/ota-full-test.py 的关键做法：
+  - **单线程全程持有串口连续读取**，从开脚本到结束一直读 log（UART TX FIFO
+    只有 32B，读慢了输出就丢）
+  - **从不 reset_input_buffer**（除了一开始的同步）；设备输出全留在 log 里，
+    判断用「累加 log」而不是「当前返回值」
+  - 等 READY 用超时循环（60s），等 ACK 用 15s（不是 5s）
+  - 开头发 4 次 `\\r\\n` 等 shell 活过来
+
+协议（ACK 分块 64B）：
+  1) `ota begin <padded_total>`（padded = 长度向上取 64 整数倍）
+  2) 每 64B 块：发块 → 等 ACK(0x06) / NAK(0x15)
+  3) 收齐后设备打印 "OTA OK len=<n> crc=<x>"（或 "OTA ERR ..."）
+  4) 可选 --commit：`ota commit`（RAM 自搬 + WDT 复位 → bootloader 起新固件）
 
 用法: ota-send.py <img> [port] [--commit]
 img 由 tools/pack-fls.sh 产出的 build/zephyr/zephyr.img
@@ -21,23 +28,6 @@ import serial
 CHUNK = 64
 ACK = 0x06
 NAK = 0x15
-END_MAGIC = b"OTA!"
-
-
-def wait_for(s, needle: bytes, timeout: float):
-    buf = bytearray()
-    t0 = time.time()
-    while time.time() - t0 < timeout:
-        if s.in_waiting:
-            d = s.read(s.in_waiting)
-            buf.extend(d)
-            sys.stdout.buffer.write(d)
-            sys.stdout.buffer.flush()
-            if needle in bytes(buf):
-                return bytes(buf)
-        else:
-            time.sleep(0.001)
-    raise TimeoutError(f"timeout waiting for {needle!r}")
 
 
 def main():
@@ -55,70 +45,90 @@ def main():
     padded = (len(data) + CHUNK - 1) // CHUNK * CHUNK
     data_p = data + b"\xff" * (padded - len(data))
 
-    s = serial.Serial(port, 115200, timeout=0.05, write_timeout=5)
+    s = serial.Serial(port, 115200, timeout=0.05, write_timeout=2)
     s.dtr = False
     s.rts = False
     s.reset_input_buffer()
-    time.sleep(0.2)
+    log = bytearray()
+    time.sleep(0.5)
 
-    # 先确认设备在 shell 提示符态（若不是，多半卡在 bypass）
-    s.write(b"\r\n"); s.flush()
-    t0 = time.time()
-    probe = bytearray()
-    while time.time() - t0 < 2.0:
+    # ---- 等 shell 活过来（RTT 同款：\r\n 脉冲）----
+    for _ in range(4):
+        s.write(b"\r\n"); s.flush(); time.sleep(0.2)
         if s.in_waiting:
-            probe += s.read(s.in_waiting)
-            if b"uart:~$" in probe or b"uart:~$" in probe.replace(b"\x1b", b""):
-                break
-        else:
-            time.sleep(0.002)
-    if b"$" not in probe:
-        print("[ota] 设备没有回 shell 提示符（可能卡在 bypass），请先复位设备")
-        print("      probe:", repr(bytes(probe)[:120]))
-        return 5
-    s.reset_input_buffer()
-    s.write(f"ota begin {padded}\r\n".encode()); s.flush()
-    # 等 READY 行完整（"OTA READY total=NNNN\r\n"）——只等 "OTA READY" 会
-    # 在图一到达就发数据，此时行尾输出跟数据撞在一起。
-    wait_for(s, b"OTA READY", 5.0)
+            log.extend(s.read(s.in_waiting))
     time.sleep(0.3)
-    # 清掉 READY 行的尾巴（total=NNNN\r\n），避免被当成 ACK 之前的噪声
-    s.reset_input_buffer()
-    print(f"\n[ota] sending {len(data)}B ({padded}B padded, {padded//CHUNK} chunks)")
 
+    # ---- 发 ota begin，等 READY（累加 log 判断，60s 超时）----
+    s.write(f"ota begin {padded}\r\n".encode()); s.flush()
     t0 = time.time()
-    for i in range(0, padded, CHUNK):
-        s.write(data_p[i:i + CHUNK]); s.flush()
-        t1 = time.time()
-        while time.time() - t1 < 5.0:
-            b = s.read(1)
-            if b == bytes([ACK]):
-                break
-            if b == bytes([NAK]):
-                print(f"\n[ota] NAK at {i}")
-                return 3
-            if b:
-                sys.stdout.buffer.write(b)
-                sys.stdout.buffer.flush()
-        else:
-            print(f"\n[ota] no ACK at chunk {i//CHUNK}")
-            return 4
-    sent = time.time() - t0
-    print(f"[ota] all chunks ACKed in {sent:.1f}s")
-    wait_for(s, b"OTA OK", 10.0)
-    print(f"\n[ota] OK ({time.time()-t0:.1f}s)")
+    while time.time() - t0 < 60:
+        if s.in_waiting:
+            log.extend(s.read(s.in_waiting))
+        if b"OTA READY" in bytes(log):
+            break
+        time.sleep(0.05)
+    else:
+        print("no OTA READY in 60s; log tail:", repr(bytes(log[-200:])))
+        return 4
+    print(f"[tx] READY seen, sending {len(data)} B ({padded//CHUNK} chunks)")
 
-    if "--commit" in flags:
-        s.write(b"\r\nota commit\r\n"); s.flush()
-        t1 = time.time()
+    # ---- 逐块发 + 等 ACK（15s 超时）----
+    seq, off = 1, 0
+    t_start = time.time()
+    while off < padded:
+        chunk = data_p[off:off + CHUNK]
+        s.write(chunk); s.flush()
+        t1, ack = time.time(), None
         while time.time() - t1 < 15:
             if s.in_waiting:
-                d = s.read(s.in_waiting)
-                sys.stdout.buffer.write(d); sys.stdout.buffer.flush()
+                b = s.read(1)
+                log.extend(b)
+                if b == bytes([ACK]):
+                    ack = True; break
+                if b == bytes([NAK]):
+                    ack = False; break
+            else:
+                time.sleep(0.002)
+        if ack is None:
+            print(f"[FAIL] block {seq} no ACK/NAK (log tail: {bytes(log[-120:])!r})")
+            return 5
+        if not ack:
+            print(f"[FAIL] block {seq} NAK")
+            return 6
+        off += CHUNK; seq += 1
+        if seq % 100 == 0:
+            print(f"  {seq}/{padded//CHUNK} chunks ({time.time()-t_start:.1f}s)")
+    print(f"[tx] transfer done in {time.time()-t_start:.1f}s")
+
+    # ---- 等最终结果（OTA OK / OTA ERR）----
+    t_end = time.time() + 10
+    while time.time() < t_end:
+        if s.in_waiting:
+            log.extend(s.read(s.in_waiting))
+        if b"OTA OK" in bytes(log) or b"OTA ERR" in bytes(log):
+            break
+        time.sleep(0.02)
+    o = bytes(log).decode("latin1")
+    # 打印最后一段（包含 OK/ERR）
+    i = max(o.rfind("OTA OK"), o.rfind("OTA ERR"))
+    print("=== result ===")
+    print(o[i:i + 200] if i >= 0 else o[-300:])
+
+    if "--commit" in flags and b"OTA OK" in bytes(log):
+        # commit 后设备 RAM 自搬 + WDT 复位 → bootloader 起新固件 —— 连续读看
+        s.write(b"ota commit\r\n"); s.flush()
+        t_end = time.time() + 30
+        while time.time() < t_end:
+            if s.in_waiting:
+                log.extend(s.read(s.in_waiting))
             else:
                 time.sleep(0.05)
+        print("=== after commit ===")
+        print(bytes(log).decode("latin1")[-500:])
+
     s.close()
-    return 0
+    return 0 if b"OTA OK" in bytes(log) else 7
 
 
 if __name__ == "__main__":
