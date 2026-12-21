@@ -1,5 +1,5 @@
 /*
- * OTA 自检 shell 命令（开发期）：fltest / erasetest / dumptest
+ * OTA 自检 shell 命令（保留）：fltest —— 在 app_ota 区擦/写/读自检
  * 只在 app_ota 区擦写，不碰 app 区，安全。
  */
 #include <zephyr/kernel.h>
