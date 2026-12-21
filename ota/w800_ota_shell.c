@@ -1,13 +1,17 @@
 /*
- * W800 串口 OTA —— shell 命令 + ACK 分块接收状态机
+ * W800 串口 OTA —— shell 命令 + ACK 分块阻塞接收
  *
  * 为什么用 ACK 分块：shell 的 polling backend 收字节靠 10ms 定时器 +
- * 64B RX ring，115200 下 64B 只需 5.5ms，不流控必溢出（首版实测发 55KB
- * 后设备停在 bypass 等数据、无响应）。改成：PC 发 64B → 设备收满处理完
- * 写 flash → 回 1B ACK → PC 再发下一块，串口上不再有背靠背数据。
+ * 64B RX ring，115200 下 64B 只需 5.5ms，不流控必溢出。改成：PC 发 64B →
+ * 设备收满处理完写 flash → 回 1B ACK → PC 再发下一块。
+ *
+ * 为什么不用 shell_set_bypass：bypass 的唤醒走 RXRDY 信号 + 16B 读缓冲，
+ * 与 shell 输出缓冲/行尾字节的时序脆弱（实测 READY 被插队、镜像错位 1
+ * 字节、chunk 时有时无）。改为在 ota begin handler 里阻塞轮询接收
+ * （ota_blocking_recv，双路读 ring buffer + UART FIFO），时序完全自控。
  *
  * 协议（与 tools/ota-send.py 对齐）：
- *   ota begin <total>      → 打印 "OTA READY"，进入 bypass
+ *   ota begin <total>      → 打印 "OTA READY total=<n>"，随即阻塞接收
  *   [64B chunk]*           → 每块处理完回 ACK(0x06)，
  *                            最后一块处理完打印 "OTA OK len=.. crc=.." 或 "OTA ERR .."
  *   ota commit             → RAM 自搬 + 复位
