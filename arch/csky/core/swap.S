@@ -37,7 +37,11 @@ SECTION_FUNC(TEXT, arch_swap)
 	 * 态 = Z_CSKY_PSR_INIT 0x80000340：S+MM+IE+IC；EE bit7 也要）。 */
 	lrw	r0, .Lesc
 	mfcr	r1, psr
-	lrw	r3, 0x00000140		/* IE(bit6) | EE(bit8)（SDK PSR 位号） */
+	/* 帧 epsr 用 MM|EE、**不带 IE**：rte 落到 .Lesc 时线程必须关中断，
+	 * 否则「被抢占→TSPEND 把 swap_return_value 又写回 -11」会在
+	 * rte 落地与读值之间重演（即 .Lesc 的窗口不止读值那几条）。
+	 * .Lesc 读完值后按进入 arch_swap 时的 key 恢复中断态。 */
+	lrw	r3, 0x00000300		/* MM(bit9) | EE(bit8)，无 IE */
 	or	r1, r3
 	st.w	r0, (sp, 0)
 	st.w	r1, (sp, 4)
@@ -72,9 +76,29 @@ SECTION_FUNC(TEXT, arch_swap)
 
 	/* 被重新调度回来（rte 到这里）：r0 = current->swap_return_value
 	 *（z_swap 的返回值），然后返回 z_swap 的调用者（r15 已由 RESTORE
-	 *  恢复 = z_swap_irqlock 的返回地址）。 */
+	 *  恢复 = z_swap_irqlock 的返回地址）。
+	 *
+	 * ⚠️ 2026-12-21 根因（实机 shell 随机 "Shell thread error: -11" ：
+	 *  k_poll(K_FOREVER) 返回 -EAGAIN，shell 线程退出再没人收串口）：
+	 *  rte 恢复的 epsr 是线程态 PSR（IE=1）——.Lesc 这一段在开中断的
+	 *  状态下执行。若被 tick 抢占，抢占路径（TSPEND→SAVE_CURRENT_）
+	 *  会把本线程的 swap_return_value 改写成 -EAGAIN(-11)；等本线程
+	 *  切回来再读该值就读到 -11，而不是 wakeup 时已被置的 0。
+	 *  修：先关中断再读值；key（输给 arch_swap 的 irq_lock key）在
+	 *  r0 寄存器里被覆盖掉了——不恢复 IE，由调用者（z_swap 契约：
+	 *  "返回时中断保持锁定"，调用者计拿锁/解锁）负责 unlock。
+	 *  与 ARM z_swap() 同款：先存返回值再 unlock。 */
 .Lesc:
+	/* 此时中断已关（帧 epsr 不带 IE）。r0 = 进入 arch_swap 时的 key
+	 *（RESTORE 恢复的 r0，irq_lock 的 PSR 快照）——先存着。 */
+	psrclr	ee, ie
+	mov	r2, r0
 	lrw	r1, _kernel
 	ld.w	r1, (r1, _kernel_offset_to_current)
 	ld.w	r0, (r1, _thread_offset_to_swap_return_value)
+	/* 按进入时的 key 恢复中断态（arch_irq_unlock 同款：key 实测缺
+	 * MM/IE 等位，无条件补 MM|IE|EE = 0x340）。r0 已取到返回值。 */
+	lrw	r3, 0x00000340
+	or	r2, r3
+	mtcr	r2, psr
 	rts
